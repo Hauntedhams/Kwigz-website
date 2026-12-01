@@ -2,8 +2,8 @@
 // Uses the Interactions API: POST {base}/interactions with an `x-goog-api-key` header.
 // Docs: https://ai.google.dev/gemini-api/docs/image-generation
 //
-// Get a free key at https://aistudio.google.com/apikey and set GEMINI_API_KEY on the server.
-// The free tier has a daily image cap (shown in AI Studio); we surface 429s as a clear message.
+// Get a key at https://aistudio.google.com/apikey and set GEMINI_API_KEY on the server.
+// Image generation availability, quotas and billing depend on the account and model.
 
 const DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 // Tried in order when the configured model is unavailable to this key (404/403 "model not found").
@@ -65,7 +65,7 @@ function createGeminiClient({ apiKey, base = DEFAULT_BASE, model = MODEL_FALLBAC
         await sleep(wait);
         continue;
       }
-      throw new GeminiError(quota ? `Gemini free-tier limit reached — try again later or raise the quota in AI Studio. (${message})` : message, { status: res.status, details: data?.error });
+      throw new GeminiError(quota ? `Gemini quota or rate limit reached — check limits and billing in AI Studio. (${message})` : message, { status: res.status, details: data?.error });
     }
   }
 

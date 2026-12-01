@@ -11,6 +11,15 @@ const vm = require('node:vm');
 const password = 'integration-test-password-only-123456';
 const serverFile = path.join(__dirname, 'leads-server.js');
 
+test('mobile admin uses an icon for the leaderboard and readable form control sizes', () => {
+  const html = readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+  assert.match(html, /data-m-tab="leaders"><svg class="site-icon" aria-hidden="true"><use href="\/icons\.svg#award"/);
+  assert.match(html, /function mLeaders\(\)[\s\S]*?\$\{icon\('award'\)\}/);
+  assert.doesNotMatch(html, /🏆/);
+  assert.match(html, /input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\), select, textarea \{ font-size: 16px !important; \}/);
+  assert.match(html, /name="viewport" content="width=device-width, initial-scale=1\.0"/);
+});
+
 test('campaign modal clears hidden identity for add, booking, applications, and renewals', () => {
   const html = readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
   const start = html.indexOf('  function openCampaignModal(');
@@ -79,6 +88,60 @@ test('outcome filters match independently of outreach history', () => {
   assert.equal(context.matchesFilters({ outcomeLabels: { calledNoAnswer: true, maybe: true } }), true);
   context.lf.outcome = '';
   assert.equal(context.matchesFilters({}), true);
+});
+
+test('top rated sorts by Google stars, then reviews, with unrated leads last', () => {
+  const html = readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+  const start = html.indexOf('  function googleRating(');
+  const end = html.indexOf('  const SORTS =', start);
+  assert.ok(start >= 0 && end > start);
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(html.slice(start, end), context);
+  const leads = [
+    { business: 'Missing', rating: null, reviews: 500 },
+    { business: 'Low', rating: 4.7, reviews: 1000 },
+    { business: 'Few', rating: 5, reviews: 2 },
+    { business: 'Many', rating: '5', reviews: 30 },
+    { business: 'Invalid', rating: 6, reviews: 1000 },
+    { business: 'Empty', rating: '', reviews: 0 },
+    { business: 'Tie', rating: 5, reviews: 30 },
+  ];
+  assert.deepEqual(leads.sort(context.compareTopRated).map((p) => p.business), ['Many', 'Tie', 'Few', 'Low', 'Empty', 'Invalid', 'Missing']);
+  assert.match(html, /<option value="top-rated">Top rated \(Google\)<\/option>/);
+  assert.match(html, /'top-rated': compareTopRated/);
+});
+
+test('advertiser company fields prioritize contacts and keep extra editors expandable', () => {
+  const html = readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+  const start = html.indexOf('    const rawLink =', html.indexOf('  function prospectDetail('));
+  const end = html.indexOf('    const cLink =', start);
+  assert.ok(start >= 0 && end > start);
+  const context = {
+    p: { id: 'lead', business: 'Test', contacts: [], outreach: [], altPhones: [{ value: '555', label: '' }], altEmails: [], socials: [] },
+    loc: false, contactExtrasOpen: new Set(), esc: (v) => String(v ?? ''), icon: () => '',
+    channelChecked: () => false, pickEmail: () => null, socialProfile: () => '', socialSearchUrl: () => 'https://example.com',
+    CHANNEL_LABEL: { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' },
+    altEditor: (owner, id, kind) => `<editor kind="${kind}">`, linkBtn: () => '',
+  };
+  vm.createContext(context);
+  const render = () => vm.runInContext(`(() => { ${html.slice(start, end)} return { info, socialsHtml }; })()`, context);
+  let result = render();
+  const positions = ['Business</a>', 'Phone</a>', 'Email</a>', 'Website</a>', 'Address</a>'].map((label) => result.info.indexOf(label));
+  assert.ok(positions.every((n) => n >= 0));
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
+  assert.match(result.info, /aria-label="Manage extra phone numbers"/);
+  assert.match(result.info, /aria-label="Manage extra emails"/);
+  assert.doesNotMatch(result.info, /<editor/);
+  assert.match(result.socialsHtml, /aria-label="Manage social media profiles"/);
+  assert.doesNotMatch(result.socialsHtml, /social-add/);
+  context.contactExtrasOpen.add('lead:phone');
+  context.contactExtrasOpen.add('lead:email');
+  context.contactExtrasOpen.add('lead:social');
+  result = render();
+  assert.match(result.info, /<editor kind="phone">/);
+  assert.match(result.info, /<editor kind="email">/);
+  assert.match(result.socialsHtml, /social-add/);
 });
 
 async function start(dataDir, extraEnv = {}) {
@@ -195,6 +258,62 @@ test('public availability includes admin-added machines before and after restart
     await stop(instance.child);
     instance = await start(dataDir);
     await check();
+  } finally {
+    if (instance) await stop(instance.child);
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('nearest machine compares unrounded straight-line distances and ignores missing coordinates', () => {
+  const html = readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+  const start = html.indexOf('  function closestMachine(');
+  const end = html.indexOf('  function prospectDetail(', start);
+  assert.ok(start >= 0 && end > start);
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(html.slice(start, end), context);
+  const machines = [
+    { id: 'far', lat: 36.9, lng: -90.3 },
+    { id: 'near', lat: 36.76, lng: -90.39 },
+    { id: 'missing', lat: null, lng: null },
+  ];
+  assert.equal(context.closestMachine({ lat: 36.75, lng: -90.39 }, machines).machine.id, 'near');
+  assert.equal(context.closestMachine({ lat: null, lng: null }, machines), null);
+  assert.equal(context.closestMachine({ lat: 36.75, lng: -90.39 }, [machines[2]]), null);
+});
+
+test('machine and advertiser coordinates persist, validate, and update assigned distances', async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'kwigz-location-'));
+  let instance;
+  try {
+    writeFileSync(path.join(dataDir, 'machines.json'), JSON.stringify([{ id: 'local', name: 'Local', city: 'Poplar Bluff', address: '', adHoursPerDay: 14 }]));
+    writeFileSync(path.join(dataDir, 'prospects.json'), JSON.stringify([{ id: 'local-lead', business: 'Local lead', address: '1 Main St', city: 'Poplar Bluff', machineId: 'local', categoryId: 'tattoo', specialties: [], lat: 36.75, lng: -90.39, distanceMiles: null, contacts: [], outreach: [], status: 'new', createdAt: '2026-01-01' }]));
+    instance = await start(dataDir);
+    const request = (route, method, data) => fetch(instance.base + route, {
+      method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${password}` }, body: JSON.stringify(data),
+    });
+    const location = { address: '2 Main St, Poplar Bluff, MO', lat: '36.76', lng: '-90.39' };
+    assert.equal((await request('/api/machines/local', 'PATCH', location)).status, 200);
+    let leads = (await (await fetch(`${instance.base}/api/prospects`, { headers: { Authorization: `Bearer ${password}` } })).json()).prospects;
+    assert.ok(leads[0].distanceMiles > 0 && leads[0].distanceMiles < 1);
+    assert.equal((await request('/api/machines/local', 'PATCH', { ...location, lat: '91' })).status, 400);
+    assert.equal((await request('/api/machines/local', 'PATCH', { ...location, lng: '' })).status, 400);
+    assert.equal((await request('/api/machines/unknown', 'PATCH', location)).status, 404);
+    assert.equal((await request('/api/prospects/local-lead', 'PATCH', { lat: 36.76, lng: -90.39 })).status, 200);
+    assert.equal((await request('/api/prospects/local-lead', 'PATCH', { lat: 0 })).status, 400);
+    assert.equal((await request('/api/prospects/local-lead', 'PATCH', { lat: 0, lng: 181 })).status, 400);
+    assert.equal((await request('/api/machines/chopper-johns-phoenix', 'PATCH', { address: 'New address', lat: '', lng: '' })).status, 200);
+    await stop(instance.child);
+    instance = await start(dataDir);
+    const auth = { headers: { Authorization: `Bearer ${password}` } };
+    const machines = (await (await fetch(`${instance.base}/api/machines`, auth)).json()).machines;
+    assert.equal(machines.find((m) => m.id === 'local').address, location.address);
+    assert.equal(machines.find((m) => m.id === 'chopper-johns-phoenix').lat, null);
+    leads = (await (await fetch(`${instance.base}/api/prospects`, auth)).json()).prospects;
+    assert.equal(leads[0].distanceMiles, 0);
+    assert.equal((await request('/api/machines/local', 'PATCH', { address: '3 Main St', lat: '', lng: '' })).status, 200);
+    leads = (await (await fetch(`${instance.base}/api/prospects`, auth)).json()).prospects;
+    assert.equal(leads[0].distanceMiles, null);
   } finally {
     if (instance) await stop(instance.child);
     rmSync(dataDir, { recursive: true, force: true });
@@ -669,7 +788,7 @@ test('lead generation: Clay search → enrich → radius → contacts → emails
     assert.equal(art.data.prospect.art.selected, art.data.made[0]);
     assert.equal(art.data.prospect.art.variants[0].model, 'gemini-nano-banana-2.1', 'unavailable configured model falls back to the default');
     assert.match(art.data.prospect.art.prompt, /for a DUI \/ Criminal Defense business called "Nova Law Group" in Phoenix/);
-    assert.match(art.data.prospect.art.prompt, /in Phoenix, AZ\.\nScene: a dim city street/);
+    assert.match(art.data.prospect.art.prompt, /in Phoenix, Arizona\.\nScene: a dim city street/);
     assert.match(art.data.prospect.art.prompt, /gold accents/);
     const geminiCall = clay.calls.find((c) => c.path === '/v1beta/interactions' && !/missing/.test(c.body.model));
     assert.equal(geminiCall.body.response_format.aspect_ratio, '21:9');
@@ -752,7 +871,7 @@ test('gemini client: model fallback, blocked prompts, and daily quota are report
     assert.equal(img.model, 'gemini-nano-banana-2.1');
     assert.equal(g.model, 'gemini-nano-banana-2.1', 'client remembers the working model');
     await assert.rejects(g.generateImage({ prompt: 'something blocked' }), /no image/);
-    await assert.rejects(g.generateImage({ prompt: 'desert' }), /free-tier limit reached/);
+    await assert.rejects(g.generateImage({ prompt: 'desert' }), /quota or rate limit reached/);
     assert.throws(() => createGeminiClient({ apiKey: '' }), /GEMINI_API_KEY/);
   } finally { await fake.close(); }
 });
@@ -830,6 +949,32 @@ test('manual import: Google Maps rows become prospects, dedupe, drafts/mockup/ar
     const art = await call('POST', `/api/prospects/${suzuki.id}/art`, {});
     assert.equal(art.status, 200, JSON.stringify(art.data));
     assert.match(art.data.prospect.art.prompt, /"Suzuki Law Offices" in Phoenix/);
+    const prompt = await call('GET', `/api/prospects/${suzuki.id}/art/prompt`);
+    assert.equal(prompt.status, 200);
+    assert.match(prompt.data.prompt, /Suzuki Law Offices/);
+    assert.match(prompt.data.prompt, /Phoenix, AZ/);
+    await call('PATCH', `/api/prospects/${suzuki.id}`, { city: 'Poplar Bluff' });
+    const distantPrompt = await call('GET', `/api/prospects/${suzuki.id}/art/prompt`);
+    assert.match(distantPrompt.data.prompt, /Poplar Bluff/);
+    assert.doesNotMatch(distantPrompt.data.prompt, /Poplar Bluff, AZ/);
+    await call('PATCH', `/api/prospects/${suzuki.id}`, { city: 'Phoenix' });
+    assert.equal((await call('POST', `/api/prospects/${suzuki.id}/art`, { prompt: ' ' })).status, 400);
+    const custom = await call('POST', `/api/prospects/${suzuki.id}/art`, { prompt: 'Custom background: bright gold, no text', select: false });
+    assert.equal(custom.status, 200);
+    assert.equal(custom.data.prospect.art.selected, art.data.prospect.art.selected);
+    assert.equal(custom.data.prospect.art.variants[1].prompt, 'Custom background: bright gold, no text');
+    assert.ok(fake.calls.some((c) => c.path === '/v1beta/interactions' && c.body.input[0].text === 'Custom background: bright gold, no text'));
+    assert.equal((await call('POST', `/api/prospects/${suzuki.id}/art`, { count: 3, select: false })).status, 200);
+    const six = await call('POST', `/api/prospects/${suzuki.id}/art`, { select: false });
+    assert.equal(six.data.prospect.art.variants.length, 6);
+    const original = six.data.prospect.art.variants.map((v) => v.id);
+    assert.equal((await call('POST', `/api/prospects/${suzuki.id}/art`, { select: false })).status, 400);
+    assert.deepEqual((await call('GET', '/api/prospects')).data.prospects.find((p) => p.id === suzuki.id).art.variants.map((v) => v.id), original);
+    assert.ok(original.every((id) => existsSync(path.join(dataDir, 'art', `${id}.png`))));
+    const editedLead = await call('PATCH', `/api/prospects/${suzuki.id}`, { business: 'Updated Business', phone: '(602) 555-0199' });
+    assert.equal(editedLead.data.prospect.mockup.business, 'Updated Business');
+    assert.equal(editedLead.data.prospect.mockup.phone, '(602) 555-0199');
+    await call('PATCH', `/api/prospects/${suzuki.id}`, { business: suzuki.business, phone: suzuki.phone });
 
     // Outreach tab checkboxes: tick → logged, follow-up flag explicit, untick → removed and status rolls back.
     const email = await call('POST', `/api/prospects/${suzuki.id}/outreach`, { channel: 'email', note: 'Marked done' });

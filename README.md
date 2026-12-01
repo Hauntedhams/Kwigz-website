@@ -101,16 +101,28 @@ Password-protected, single-page, no build step. Three pages:
   Messages / their profile with the draft filled in and ticks the box for you.
   Click a row for the full detail: editable company / venue fields, extra emails
   and numbers, decision-makers, notes, history, and *Won → Book campaign* /
-  *Machine placed*. Advertiser details include one saved script, selectable
-  templates, horizontally scrollable downloadable example ads, and the optional
-  personalized mockup. Company-field review checkboxes are saved separately
-  from contacted-channel checkboxes and do not log outreach.
+  *Machine placed*. Advertiser details include personalized ad previews, example
+  ads, one saved script, and selectable templates. Company-field review
+  checkboxes are saved separately from contacted-channel checkboxes and do not
+  log outreach.
+  Advertiser company details put the business, phone, email and website first;
+  use the + dropdowns beside phone, email and Social media to manage additional
+  numbers, email addresses and profiles.
   The lead header also has independent outcome labels (called with no answer,
   left voicemail, left message, DM with no answer, and maybe). Filter by one
   outcome at a time; these labels do not log a touch or schedule a follow-up.
-  Distance is straight-line miles only when both the lead and selected machine
-  have coordinates; otherwise use the Google Maps directions link. Changing
-  a lead address clears its previous coordinates. See *Leads page · filters* below.
+  On mobile, advertiser details start with company information, distance,
+  personalized ad previews and script, followed by horizontally scrolling
+  outcome and outreach checklists.
+  The distance card finds the closest machine by straight-line distance using
+  saved coordinates, without changing the lead's assigned machine. Select a
+  machine on the Machines page and use **Set machine address & coordinates**;
+  enter the advertiser coordinates in its distance card. In Google Maps,
+  right-click the location to copy its latitude and longitude. Both coordinates
+  are required; changing an address clears its old coordinates. Machines without
+  coordinates are excluded and a warning is shown, so the closest overall may
+  differ. The directions link opens Google Maps for the closest located machine;
+  driving distance can differ. See *Leads page · filters* below.
 - **Import** — a step-by-step import page: what the list is (advertisers or
   machine locations), category + machine, file or paste, column check, import.
   Past imports are listed underneath. See *Import a list* below.
@@ -185,10 +197,13 @@ Lost), **Category** (or **Venue type** for machine locations), **Machine**, **Pl
 emailed / texted / LinkedIn / called / visited / followed up, and "not emailed
 yet" etc.), **Contact info** (has email / phone / both / LinkedIn / a named
 contact, missing email, nothing), **From import**, **Sort** (newest, follow-up
-date, best fit, name, closest, most touched, most reviews) and free-text **Search** across
+date, best fit, top rated, name, closest, most touched, most reviews) and free-text **Search** across
 name, contacts, emails, phones, address and notes. Filters persist in the browser;
 *Clear filters* resets them. *Generate outreach* applies to the new leads in the
 current view; **Export CSV** downloads the current view.
+**Top rated (Google)** sorts by Google star rating, with review count breaking
+ties and unrated leads last. Ratings are not a prediction that a lead will say
+yes. The sort is also available on mobile and uses the ratings on file.
 
 ### Import a list
 
@@ -274,9 +289,13 @@ Tap Room); only the dark header strip above the product grid is replaced — the
 rest of the screen is the real photo. To swap the photo, replace that file and
 update `SCREEN_QUAD` / `PHOTO_SIZE` / `CLOSEUP` at the top of `mockup.js`
 (corners of the header strip in photo pixels).
-Advertiser details show an editable per-lead script and a template selector,
-alongside downloadable example images and optional personalized mockups. The
-lead table retains the channel-specific send actions:
+Advertiser details show a personalized banner and machine mockup above the
+editable per-lead script and template selector. Download the banner as a
+1080 × 440 PNG and the square machine crop as a 1080 × 1080 PNG; these are
+rendered from the lead's current details. The machine photo is upscaled from
+its 573 × 768 source, so its detail is limited by the original image. The original
+ad examples remain available in the expandable examples section. The lead table
+retains the channel-specific send actions:
 
 - **Send email** opens your mail app with to/subject/body filled in.
 - **Send text** opens Messages with the text filled in (Mac/iPhone).
@@ -296,22 +315,26 @@ only the business name, tagline, phone and the machine — never contact details
 
 ### AI banner art (Gemini, optional)
 
-Under a lead's mockup, **Banner art → Generate art** asks Google's Gemini image
-model ("Nano Banana") to paint a background for that business: the prompt is
-auto-filled from the category scene (`categories.<id>.art` in
-`server/prospecting-config.js`), the business name and city, plus any free-text
-*art direction* you type, and the business's real logo is attached as a colour
-reference. The model is told to paint **no text or logos** — the real logo, name,
-phone and call-to-action are still drawn pixel-exact on top by `mockup.js`, and
-the machine photo composite is unchanged. The pill/tagline accent is taken from
-the logo's dominant colour. Each generation is saved as a thumbnail; click one to
-use it (everywhere: admin, PNG downloads, the public preview), or **Classic** for
-the gradient theme. The × on a thumbnail deletes it (files live in `DATA_DIR/art/`).
+Under a lead's ad previews, **Generate new ad version** asks Google's Gemini
+image model to paint a background. Edit the complete suggested prompt before
+generating; the business's logo may be sent to Gemini as a colour reference.
+The model is asked to paint no text or logos: the site draws the business name,
+phone, logo and call-to-action on top. Verify the resulting artwork and details
+before sharing. The Classic design is available without AI. Each generated
+background is saved separately; select a thumbnail to use it in the previews,
+downloads and public preview. Generation does not change the current selection.
+Up to six versions are retained per lead; delete one before adding another.
+Generated background files live in `DATA_DIR/art/`; banner and machine images
+are rendered from the selected background and current lead data, not saved as
+immutable image snapshots. Prompt edits are kept in the current browser session;
+the submitted prompt is stored with its generated version and can be restored
+with **Use selected version's prompt**.
 
-Setup: create a free key at <https://aistudio.google.com/apikey> and set
-`GEMINI_API_KEY` on Render (the Blueprint prompts for it) or in `.env`. The free
-tier has a daily image cap shown in AI Studio; when it's hit the button reports
-"free-tier limit reached". `GEMINI_IMAGE_MODEL` overrides the default model
+Setup: create a key at <https://aistudio.google.com/apikey> and set
+`GEMINI_API_KEY` on Render (the Blueprint prompts for it) or in `.env`. Check
+[Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) and your account
+quotas before generating: image generation may require billing.
+`GEMINI_IMAGE_MODEL` overrides the default model
 (`gemini-nano-banana-2.1`); if that model isn't available to your key the client
 falls back through `gemini-3.1-flash-image` and `gemini-2.5-flash-image`.
 

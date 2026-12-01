@@ -31,7 +31,7 @@ services:
       - key: CLAY_API_KEY
         sync: false        # Clay Public API key — powers the admin "Generate leads" prospecting tools (optional)
       - key: GEMINI_API_KEY
-        sync: false        # Google AI Studio key (free tier) — AI banner art for prospect mockups (optional)
+        sync: false        # Google AI Studio key — AI banner art for prospect mockups (optional; billing may apply)
     disk:
       name: kwigz-data
       mountPath: /data

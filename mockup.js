@@ -250,13 +250,30 @@
     return c;
   }
 
+  function drawSquare(machine) {
+    const c = canvasOf(1080, 1080);
+    const ctx = c.getContext('2d');
+    const side = Math.min(machine.width, machine.height);
+    const x = (machine.width - side) / 2;
+    const y = Math.max(0, Math.min(machine.height - side, 80 * RENDER_SCALE));
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(machine, x, y, side, side, 0, 0, c.width, c.height);
+    return c;
+  }
+
+  function drawExportBanner(banner) {
+    const c = canvasOf(1080, 440);
+    c.getContext('2d').drawImage(banner, 0, 0, c.width, c.height);
+    return c;
+  }
+
   async function render(spec, { logoUrl = '', photoUrl = PHOTO, artUrl = '' } = {}) {
     if (document.fonts?.load) { try { await Promise.all([document.fonts.load(`900 60px ${FONT}`), document.fonts.load(`700 26px ${FONT}`)]); } catch { /* fall back to system font */ } }
-    const [photo, logo, art] = await Promise.all([loadImage(photoUrl), logoUrl ? loadImage(logoUrl).catch(() => null) : null, artUrl ? loadImage(artUrl).catch(() => null) : null]);
+    const [photo, logo, art] = await Promise.all([loadImage(photoUrl), logoUrl ? loadImage(logoUrl).catch(() => null) : null, artUrl ? loadImage(artUrl) : null]);
     const banner = drawBanner(spec, logo, art);
     const machine = drawMachine(photo, banner);
     const closeup = drawCloseup(machine);
-    return { banner, machine, closeup };
+    return { banner, machine, closeup, square: drawSquare(machine), exportBanner: drawExportBanner(banner) };
   }
 
   function download(canvas, filename) {

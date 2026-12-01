@@ -34,13 +34,13 @@ module.exports = {
   },
   creditEstimates: { enrichCompany: 0.5, workEmail: 1.1, mobilePhone: 10.3 },
 
-  // AI banner art (Gemini "Nano Banana", free tier). The model paints ONLY the background —
+  // AI banner art (Gemini "Nano Banana"). The model paints ONLY the background —
   // the real logo, name, phone and CTA are drawn on top by mockup.js, so they're always exact.
   // {{scene}} comes from categories.<id>.art; the rest is auto-filled from the lead.
   art: {
     aspectRatio: '21:9',   // closest supported ratio to the 1080×441 banner; cover-cropped on render
     imageSize: '1K',
-    maxVariants: 6,        // per lead, oldest kept; extra generations replace nothing — admin deletes
+    maxVariants: 6,        // per lead; delete a version before generating beyond this limit
     prompt: [
       'Create a premium advertising background for a {{category}} business called "{{business}}" in {{city}}.',
       'Scene: {{scene}}',

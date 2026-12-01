@@ -36,6 +36,14 @@ function haversineMiles(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function readCoordinates(lat, lng) {
+  const empty = (v) => v == null || (typeof v === 'string' && !v.trim());
+  if (empty(lat) && empty(lng)) return { lat: null, lng: null };
+  const valid = (v, limit) => (typeof v === 'number' || typeof v === 'string') && !empty(v) && Number.isFinite(Number(v)) && Math.abs(Number(v)) <= limit;
+  if (!valid(lat, 90) || !valid(lng, 180)) throw new Error('Enter both a valid latitude (-90 to 90) and longitude (-180 to 180), or leave both blank');
+  return { lat: Number(lat), lng: Number(lng) };
+}
+
 function normalizeDomain(v) {
   let d = clean(v, 200).toLowerCase();
   if (!d) return '';
@@ -171,12 +179,24 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
   const price = () => ads.slider.min;
   const playsFor = (machine, units = ads.budgets[0]?.units || 1) => Math.round(machine.adHoursPerDay * 3600 * ads.campaignDays * units / (ads.bannerSeconds * ads.maxUnits));
 
+  function refreshMachineDistances(machine) {
+    const prospects = readProspects();
+    let changed = false;
+    for (const p of prospects) {
+      if (p.machineId !== machine.id) continue;
+      p.distanceMiles = [machine.lat, machine.lng, p.lat, p.lng].every(Number.isFinite)
+        ? Math.round(haversineMiles(machine.lat, machine.lng, p.lat, p.lng) * 10) / 10 : null;
+      changed = true;
+    }
+    if (changed) writeProspects(prospects);
+  }
+
   function status() {
     const prospects = readProspects();
     const runs = readRuns();
     return {
       clay: { configured: Boolean(clay) },
-      gemini: { configured: Boolean(gemini), model: gemini ? gemini.model : '' },
+      gemini: { configured: Boolean(gemini), model: gemini ? gemini.model : '', maxVariants: config.art.maxVariants },
       defaults: { limit: config.defaults.limit, maxLimit: config.defaults.maxLimit, radiusMiles: config.defaults.radiusMiles, followUpDays: config.defaults.followUpDays, contactsPerCompany: config.defaults.contactsPerCompany },
       creditEstimates: config.creditEstimates,
       sender: config.sender,
@@ -275,7 +295,8 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
   function pickSpecialty(p) {
     const cat = catConfig(p.categoryId) || config.categories.other;
     const kws = (cat.keywords || []).map((k) => k.toLowerCase());
-    return p.specialties.find((s) => kws.some((k) => s.toLowerCase().includes(k))) || (p.source === 'import' ? '' : p.specialties[0]) || '';
+    const specialties = p.specialties || [];
+    return specialties.find((s) => kws.some((k) => s.toLowerCase().includes(k))) || (p.source === 'import' ? '' : specialties[0]) || '';
   }
 
   // ---------- the run ----------
@@ -812,11 +833,17 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
       if (city !== p.city) { p.lat = null; p.lng = null; p.distanceMiles = null; }
       p.city = city;
     }
+    if (body.lat !== undefined || body.lng !== undefined) {
+      if (body.lat === undefined || body.lng === undefined) throw new Error('Enter both latitude and longitude');
+      Object.assign(p, readCoordinates(body.lat, body.lng));
+    }
     if (body.machineId !== undefined) {
       const machineId = clean(body.machineId, 80);
       if (machineId !== 'all' && !machineById(machineId)) throw new Error('Unknown machine');
       p.machineId = machineId;
-      const machine = machineById(machineId);
+    }
+    if (body.machineId !== undefined || body.lat !== undefined || body.lng !== undefined) {
+      const machine = machineById(p.machineId);
       p.distanceMiles = machine && [machine.lat, machine.lng, p.lat, p.lng].every(Number.isFinite)
         ? Math.round(haversineMiles(machine.lat, machine.lng, p.lat, p.lng) * 10) / 10 : null;
     }
@@ -1002,19 +1029,23 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
     const cat = catConfig(p.categoryId) || config.categories.other;
     const category = categoryById(p.categoryId)?.label || p.categoryId;
     const machine = machineById(p.machineId) || { city: '' };
-    const state = (machine.city.split(',')[1] || '').trim();
-    const place = p.city ? `${p.city}${state ? `, ${state}` : ''}` : machine.city;
+    const machineCity = machine.city.split(',')[0].trim();
+    const state = p.state || (p.city && p.city.trim().toLowerCase() === machineCity.toLowerCase() ? (machine.city.split(',')[1] || '').trim() : '');
+    const place = p.city ? `${p.city}${state && !p.city.includes(',') ? `, ${state}` : ''}` : machine.city;
     const fill = { business: p.business, category, city: place, scene: cat.art || config.categories.other.art || '', direction: direction ? `Art direction from the advertiser: ${direction}` : '' };
     return config.art.prompt.replace(/\{\{(\w+)\}\}/g, (_, k) => fill[k] ?? '').replace(/\n{2,}/g, '\n').trim();
   }
 
-  // Generates `count` background variants (sequentially — the free tier is rate-limited per minute).
-  async function generateArt(id, { count = 1, direction = '' } = {}) {
-    if (!gemini) throw new Error('AI art is not configured on the server (set GEMINI_API_KEY — free at aistudio.google.com/apikey).');
+  // Generates `count` background variants sequentially to limit provider requests.
+  async function generateArt(id, { count = 1, direction = '', prompt: customPrompt, select = true } = {}) {
+    if (!gemini) throw new Error('AI art is not configured on the server (set GEMINI_API_KEY).');
     const n = Math.max(1, Math.min(3, Math.round(Number(count) || 1)));
     const p = readProspects().find((x) => x.id === id);
     if (!p) return null;
-    const prompt = artPrompt(p, clean(direction, 300));
+    if (customPrompt !== undefined && (typeof customPrompt !== 'string' || !customPrompt.trim() || customPrompt.length > 6000)) throw new Error('Prompt must be between 1 and 6000 characters');
+    if (typeof select !== 'boolean') throw new Error('Invalid art selection');
+    if ((p.art?.variants?.length || 0) + n > config.art.maxVariants) throw new Error(`This lead has reached the ${config.art.maxVariants}-version limit. Delete a version before generating another.`);
+    const prompt = customPrompt === undefined ? artPrompt(p, clean(direction, 300)) : customPrompt.trim();
     const logo = await logoFor(p);
     const refs = logo && logo.type !== 'image/svg+xml' ? [{ mimeType: logo.type, data: fs.readFileSync(logo.file) }] : [];
     const made = [];
@@ -1022,7 +1053,7 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
     for (let i = 0; i < n; i++) {
       try {
         const { buffer, model } = await gemini.generateImage({ prompt, images: refs, aspectRatio: config.art.aspectRatio, imageSize: config.art.imageSize });
-        const variant = { id: newId('art'), createdAt: nowISO(), model, direction: clean(direction, 300), bytes: buffer.length };
+        const variant = { id: newId('art'), createdAt: nowISO(), model, direction: clean(direction, 300), prompt, bytes: buffer.length };
         fs.writeFileSync(artPath(variant.id), buffer);
         made.push(variant);
       } catch (err) {
@@ -1037,14 +1068,12 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
     const cur = prospects.find((x) => x.id === id);
     if (!cur) { made.forEach((v) => fs.rmSync(artPath(v.id), { force: true })); return null; }
     cur.art = cur.art || { variants: [], selected: '' };
-    cur.art.variants.push(...made);
-    const overflow = cur.art.variants.length - config.art.maxVariants;
-    if (overflow > 0) {
-      const dropped = cur.art.variants.filter((v) => v.id !== cur.art.selected).slice(0, overflow);
-      for (const v of dropped) fs.rmSync(artPath(v.id), { force: true });
-      cur.art.variants = cur.art.variants.filter((v) => !dropped.includes(v));
+    if (cur.art.variants.length + made.length > config.art.maxVariants) {
+      made.forEach((v) => fs.rmSync(artPath(v.id), { force: true }));
+      throw new Error(`This lead has reached the ${config.art.maxVariants}-version limit. Delete a version before generating another.`);
     }
-    if (!cur.art.selected || !cur.art.variants.some((v) => v.id === cur.art.selected)) cur.art.selected = made[0].id;
+    cur.art.variants.push(...made);
+    if (select && (!cur.art.selected || !cur.art.variants.some((v) => v.id === cur.art.selected))) cur.art.selected = made[0].id;
     cur.art.prompt = prompt;
     cur.updatedAt = nowISO();
     writeProspects(prospects);
@@ -1096,11 +1125,11 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
   }
 
   return {
-    status, startRun, readRuns, readProspects, patchProspect, deleteProspect, addProspect, generateDrafts, logOutreach, unlogOutreach, findMobile, mockupSpec, previewByToken, logoFor, previewUrl,
+    status, startRun, readRuns, readProspects, patchProspect, refreshMachineDistances, deleteProspect, addProspect, generateDrafts, logOutreach, unlogOutreach, findMobile, mockupSpec, previewByToken, logoFor, previewUrl,
     generateArt, deleteArt, artFile, artPrompt,
     importProspects, readImports, importFile, deleteImport, IMPORT_FIELDS, linkCampaign, unlinkCampaign,
     PROSPECT_STATUSES, OUTREACH_CHANNELS,
   };
 }
 
-module.exports = { createProspecting, haversineMiles, extractPhone, normalizePhone, normalizeDomain, findWebsitePhone, normalizeAltEmails, normalizeAltPhones };
+module.exports = { createProspecting, haversineMiles, readCoordinates, extractPhone, normalizePhone, normalizeDomain, findWebsitePhone, normalizeAltEmails, normalizeAltPhones };
