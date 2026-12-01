@@ -1009,18 +1009,20 @@ body.menu-open { overflow: hidden; }
   background: #fff;
   border: 2px solid #eee;
   border-radius: 22px;
-  padding: 36px 30px;
+  padding: 0;
+  overflow: hidden;
   cursor: pointer;
   font-family: inherit;
   transition: all 0.3s;
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
 .path-card:hover { border-color: #dc2626; transform: translateY(-4px); box-shadow: 0 16px 40px rgba(220,38,38,0.1); }
-.path-icon { font-size: 2.2rem; }
-.path-card h3 { font-size: 1.25rem; font-weight: 800; color: #111; }
-.path-card p { color: #666; font-size: 0.93rem; line-height: 1.6; flex: 1; }
+.path-card:focus-visible { outline: 3px solid #dc2626; outline-offset: 3px; }
+.path-image { display: block; width: 100%; height: 190px; object-fit: cover; object-position: center 48%; }
+.path-content { display: flex; flex: 1; flex-direction: column; gap: 10px; padding: 24px 26px; }
+.path-title { font-size: 1.25rem; font-weight: 800; color: #111; }
+.path-description { color: #666; font-size: 0.93rem; line-height: 1.6; flex: 1; }
 .path-go { color: #dc2626; font-weight: 700; font-size: 0.9rem; margin-top: 6px; }
 
 .q-progress {
@@ -1325,7 +1327,7 @@ body.menu-open { overflow: hidden; }
 
   .qualifier { padding: 28px 20px; border-radius: 20px; }
   .path-grid { grid-template-columns: 1fr; }
-  .path-card { padding: 26px 22px; }
+  .path-content { padding: 22px; }
   .q-options, .q-options-3 { grid-template-columns: 1fr; }
   .lead-row { flex-direction: column; }
   .lead-row .btn { width: 100%; }

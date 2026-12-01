@@ -1476,6 +1476,15 @@
     return closest;
   }
 
+  function machineDirections(p, machines, nearest) {
+    const machine = nearest?.machine || machines.find((m) => m.id === p.machineId);
+    if (!machine) return null;
+    const origin = p.address || (Number.isFinite(p.lat) && Number.isFinite(p.lng) ? `${p.lat},${p.lng}` : [p.business, p.city, p.state].filter(Boolean).join(', '));
+    const destination = machine.address || (Number.isFinite(machine.lat) && Number.isFinite(machine.lng) ? `${machine.lat},${machine.lng}` : [machine.name, machine.city].filter(Boolean).join(', '));
+    if (!origin || !destination) return null;
+    return { machine, nearest: Boolean(nearest), url: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}` };
+  }
+
   function prospectDetail(p, mobile = false) {
     const c = primaryContact(p);
     const loc = isLoc(p);
@@ -1587,9 +1596,7 @@
     const catSel = loc ? '' : `<select class="inline" data-pa="pfield" data-pid="${esc(p.id)}" data-key="categoryId">${ADS.categories.map((cc) => `<option value="${cc.id}" ${p.categoryId === cc.id ? 'selected' : ''}>${esc(cc.label)}</option>`).join('')}</select>`;
     const nearest = closestMachine(p, ADS.machines);
     const missingMachines = ADS.machines.filter((m) => ![m.lat, m.lng].every(Number.isFinite)).length;
-    const origin = p.address || (Number.isFinite(p.lat) && Number.isFinite(p.lng) ? `${p.lat},${p.lng}` : '');
-    const destination = nearest && (nearest.machine.address || `${nearest.machine.lat},${nearest.machine.lng}`);
-    const directions = nearest && origin ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}` : '';
+    const directions = machineDirections(p, ADS.machines, nearest);
     const examples = [['tattoo-banner.jpg', 'Tattoo banner'], ['tattoo-machine.jpg', 'Machine example'], ['alcock-law.jpg', 'Criminal defense banner'], ['rideout-law.png', 'Law firm concept'], ['doran-justice.jpg', 'Legal services concept']];
     const outcomeChecks = OUTCOME_LABELS.map(([key, label]) => `<label><input type="checkbox" data-outcome-label="${key}" data-pid="${esc(p.id)}" ${p.outcomeLabels?.[key] ? 'checked' : ''} />${esc(label)}</label>`).join('');
     const top = `<div class="p-top">
@@ -1608,7 +1615,7 @@
       <strong>${nearest ? `${esc(nearest.machine.name)} · ${Math.round(nearest.miles * 10) / 10} mi` : 'Distance unavailable'}</strong>
       <p>${nearest ? 'Straight-line distance, not a driving route. Lead assignment is unchanged.' : 'Add coordinates for this advertiser and at least one machine.'}</p>
       ${missingMachines ? `<p>${missingMachines} machine${missingMachines === 1 ? ' is' : 's are'} missing coordinates, so the closest overall may differ.</p>` : ''}
-      ${directions ? `<a href="${esc(directions)}" target="_blank" rel="noopener">Open directions in Google Maps ↗</a>` : ''}
+      ${directions ? `${directions.nearest ? '' : `<p>Nearest machine unknown. Directions use the assigned machine: ${esc(directions.machine.name)}. Check the machine selection before opening the route.</p>`}<a href="${esc(directions.url)}" target="_blank" rel="noopener">Open directions in Google Maps ↗</a>` : '<p>Select a machine and add a business address or name to open directions.</p>'}
       <details style="margin-top:8px;"><summary>Set advertiser coordinates</summary>
         <form class="coordinate-form" data-prospect-location="${esc(p.id)}">
           <label>Latitude<input class="inline" name="lat" type="number" step="any" min="-90" max="90" value="${esc(p.lat ?? '')}" /></label>

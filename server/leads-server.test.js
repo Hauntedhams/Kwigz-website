@@ -280,6 +280,23 @@ test('nearest machine compares unrounded straight-line distances and ignores mis
   assert.equal(context.closestMachine({ lat: 36.75, lng: -90.39 }, machines).machine.id, 'near');
   assert.equal(context.closestMachine({ lat: null, lng: null }, machines), null);
   assert.equal(context.closestMachine({ lat: 36.75, lng: -90.39 }, [machines[2]]), null);
+  const locations = [
+    { id: 'missouri', name: 'Missouri machine', address: 'Missouri address', lat: 36.9, lng: -90.3 },
+    { id: 'phoenix', name: 'Phoenix machine', address: 'Phoenix address', lat: 33.495, lng: -112.0285 },
+  ];
+  const lead = { business: 'Phoenix Business', city: 'Phoenix', state: 'AZ', machineId: 'missouri', lat: 33.49, lng: -112.02 };
+  const nearest = context.closestMachine(lead, locations);
+  const route = context.machineDirections(lead, locations, nearest);
+  assert.equal(route.machine.id, 'phoenix');
+  assert.equal(route.nearest, true);
+  assert.equal(new URL(route.url).searchParams.get('origin'), '33.49,-112.02');
+  assert.equal(new URL(route.url).searchParams.get('destination'), 'Phoenix address');
+  const fallback = context.machineDirections({ ...lead, lat: null, lng: null }, locations, null);
+  assert.equal(fallback.machine.id, 'missouri');
+  assert.equal(fallback.nearest, false);
+  assert.equal(new URL(fallback.url).searchParams.get('origin'), 'Phoenix Business, Phoenix, AZ');
+  assert.equal(new URL(fallback.url).searchParams.get('destination'), 'Missouri address');
+  assert.equal(context.machineDirections({ ...lead, machineId: 'unknown' }, locations, null), null);
 });
 
 test('machine and advertiser coordinates persist, validate, and update assigned distances', async () => {

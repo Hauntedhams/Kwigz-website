@@ -122,7 +122,9 @@ Password-protected, single-page, no build step. Three pages:
   are required; changing an address clears its old coordinates. Machines without
   coordinates are excluded and a warning is shown, so the closest overall may
   differ. The directions link opens Google Maps for the closest located machine;
-  driving distance can differ. See *Leads page · filters* below.
+  driving distance can differ. If the nearest machine cannot be calculated, the
+  link instead uses the assigned machine and identifies it explicitly; check the
+  selection before opening the route. See *Leads page · filters* below.
 - **Import** — a step-by-step import page: what the list is (advertisers or
   machine locations), category + machine, file or paste, column check, import.
   Past imports are listed underneath. See *Import a list* below.
