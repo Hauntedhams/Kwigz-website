@@ -910,6 +910,67 @@ test('without GEMINI_API_KEY art generation reports as not configured', async ()
   }
 });
 
+test('lead search prompt includes criteria and existing businesses without contact information', () => {
+  const html = readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+  const start = html.indexOf('  function buildLeadSearchPrompt(');
+  const end = html.indexOf('  function populateLeadPromptMachines(', start);
+  assert.ok(start >= 0 && end > start);
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(html.slice(start, end), context);
+  const prompt = context.buildLeadSearchPrompt({
+    machine: { name: 'Test Machine', address: '1 Main St, Phoenix, AZ' },
+    category: 'tattoo shops', radius: 10, count: 25,
+    existing: [{ business: 'Existing Shop', city: 'Phoenix', state: 'AZ', email: 'private@example.test' }, { business: 'Second Branch', address: '2 Main St' }],
+  });
+  assert.match(prompt, /25 real, currently operating tattoo shops within 10 miles/);
+  assert.match(prompt, /Test Machine, 1 Main St, Phoenix, AZ/);
+  assert.match(prompt, /Existing Shop — Phoenix, AZ/);
+  assert.match(prompt, /Second Branch — 2 Main St/);
+  assert.doesNotMatch(prompt, /private@example\.test/);
+  assert.match(prompt, /Name,Phone,Website,Address,City,Email,Category,Latitude,Longitude,Rating,Reviews,Maps URL,Notes/);
+  assert.throws(() => context.buildLeadSearchPrompt({ machine: { name: 'No address' }, category: 'shops', radius: 10, count: 1, existing: [] }), /address or coordinates/);
+});
+
+test('auto-sorted imports do not use manual category or machine fallbacks', async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'kwigz-auto-import-'));
+  let instance;
+  try {
+    instance = await start(dataDir);
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${password}` };
+    const response = await fetch(`${instance.base}/api/prospecting/imports`, { method: 'POST', headers: auth, body: JSON.stringify({
+      targetType: 'advertiser', autoSort: true, categoryId: 'dui', machineId: 'cousins-wappapello', findPhones: false,
+      rows: [
+        { business: 'Phoenix Tattoo', city: 'Phoenix', lat: '33.49', lng: '-112.02' },
+        { business: 'Mystery Company' },
+        { business: 'Unknown Tattoo', city: 'Unknown City' },
+        { business: 'Sunset Tavern', city: 'Phoenix' },
+      ],
+    }) });
+    const data = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(data));
+    const byName = (name) => data.prospects.find((p) => p.business === name);
+    assert.equal(byName('Phoenix Tattoo').categoryId, 'tattoo');
+    assert.equal(byName('Phoenix Tattoo').machineId, 'chopper-johns-phoenix');
+    assert.deepEqual(byName('Phoenix Tattoo').autoSortReview, []);
+    assert.equal(byName('Mystery Company').categoryId, 'other');
+    assert.equal(byName('Mystery Company').machineId, '');
+    assert.deepEqual(byName('Mystery Company').autoSortReview, ['type and category', 'machine']);
+    assert.equal(byName('Unknown Tattoo').categoryId, 'tattoo');
+    assert.equal(byName('Unknown Tattoo').machineId, '');
+    assert.deepEqual(byName('Unknown Tattoo').autoSortReview, ['machine']);
+    assert.equal(byName('Sunset Tavern').leadType, 'location');
+    assert.equal(byName('Sunset Tavern').machineId, 'chopper-johns-phoenix');
+    assert.equal(data.import.autoSort.review, 2);
+    const review = await fetch(`${instance.base}/api/prospects/${byName('Mystery Company').id}`, { method: 'PATCH', headers: auth, body: JSON.stringify({ autoSortReviewed: true, machineId: 'chopper-johns-phoenix' }) });
+    assert.equal(review.status, 200);
+    assert.deepEqual((await review.json()).prospect.autoSortReview, []);
+  } finally {
+    if (instance) await stop(instance.child);
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('manual import: Google Maps rows become prospects, dedupe, drafts/mockup/art work, outreach boxes toggle', async () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'kwigz-import-'));
   const fake = await startFakeClay();

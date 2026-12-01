@@ -209,9 +209,23 @@ yes. The sort is also available on mobile and uses the ratings on file.
 
 ### Import a list
 
+Use **Find leads with an AI search** to choose a machine, business types, radius
+and result count, then create and copy an editable prompt. The prompt includes
+existing prospect names and locations to help avoid duplicates, so review it
+before pasting into a third-party AI tool. Nothing is sent automatically. Long
+lists may exceed an AI tool's input limit, and AI results can be incomplete or
+incorrect; verify sources and details before importing. Upload the resulting
+CSV or paste the CSV text into the import form below.
+
 The **Import** page walks through it: pick whether the list is advertisers or
-machine locations, the category (or venue type) and machine for the file, then
-choose a CSV/TSV file or
+machine locations, then choose auto-sort or select a category (or venue type)
+and machine manually. Auto-sort uses each row's type and coordinates or city;
+it never uses the manual selections as fallbacks. Unrecognized types use the
+chosen list type and an Other category or Host Venue; unmatched machines remain
+unassigned. New leads needing review are marked in their details; check both the
+Advertisers and Locations tabs for mixed imports and mark each reviewed once
+verified. City matches are approximate, not a measured nearest-machine search.
+Choose a CSV/TSV file or
 paste from Google Maps / a spreadsheet — any columns, with or without a header row.
 Columns are auto-matched (business name, phone, website, address, email, owner,
 contact title, LinkedIn, lat/lng, rating, reviews, category, notes, logo URL, Maps
@@ -222,7 +236,7 @@ Email (2)"… all map to *Email* and the first real address wins; cells such as
 literally. "Person – Brand" names ("Chrissy Davault – Missouri Farm Bureau
 Insurance") lift the person out as the contact. The preview tells you how many
 rows actually carry an email / phone before you import. Rows
-become prospects (badged *Imported*) for the category/machine selected in the panel and
+become prospects (badged *Imported*) using the auto-sorted or manually selected category and machine, and
 flow through exactly the same Step 2: drafts, preview page, AI art, touch tick-boxes.
 Businesses already in your list are **merged, not duplicated**. Matching is by
 name (ignoring "LLC / PLLC / The / Law Firm"…, and "Rinehart Insurance" ⊂

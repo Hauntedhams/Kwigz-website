@@ -630,6 +630,27 @@
         <div><h1>Import a list</h1><p>CSV / TSV from Google Maps, Clay or a spreadsheet — or paste rows. Businesses you already have are filled in, never duplicated.</p></div>
       </div>
       <div class="card">
+        <h2>Find leads with an AI search</h2>
+        <p class="t" style="margin-bottom:14px;">Create a prompt, copy it into an AI tool with web search, then upload or paste its CSV below. Check results before importing; AI can make mistakes.</p>
+        <form id="leadPromptForm">
+          <div class="import-row">
+            <div class="field"><label for="leadPromptMachine">Search around machine</label><select id="leadPromptMachine" required></select></div>
+            <div class="field"><label for="leadPromptCategory">Business types</label><input id="leadPromptCategory" required maxlength="200" placeholder="e.g. tattoo shops and barbers" /></div>
+            <div class="field"><label for="leadPromptRadius">Radius (miles)</label><input id="leadPromptRadius" type="number" min="1" max="100" step="1" value="10" required /></div>
+            <div class="field"><label for="leadPromptCount">Number of businesses</label><input id="leadPromptCount" type="number" min="1" max="100" step="1" value="25" required /></div>
+          </div>
+          <div class="row-actions"><button class="btn btn-primary" type="submit">Create search prompt</button><button class="btn" type="button" id="leadPromptCopy" disabled>Copy prompt</button></div>
+          <div class="field" style="margin-top:12px;"><label for="leadPromptOutput">Prompt (editable)</label><textarea id="leadPromptOutput" rows="9" placeholder="Create a prompt to see it here."></textarea></div>
+          <p class="t" style="margin-top:8px;">The prompt includes existing lead names and locations. Review it before sharing; nothing is sent to an AI site automatically. Long lead lists may exceed a tool's input limit.</p>
+          <div class="row-actions">
+            <a class="btn btn-sm" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT ↗</a>
+            <a class="btn btn-sm" href="https://gemini.google.com/" target="_blank" rel="noopener noreferrer">Gemini ↗</a>
+            <a class="btn btn-sm" href="https://grok.com/" target="_blank" rel="noopener noreferrer">Grok ↗</a>
+            <a class="btn btn-sm" href="https://claude.ai/" target="_blank" rel="noopener noreferrer">Claude ↗</a>
+          </div>
+        </form>
+      </div>
+      <div class="card">
         <div class="step">
           <div class="step-n">1</div>
           <div class="step-body">
@@ -646,8 +667,8 @@
           <div class="step-body">
             <h3 id="importStep2Title">Which category and machine?</h3>
             <p id="importStep2Sub">Everyone in the file gets this category and is pitched for this machine. You can change it per lead later.</p>
-            <label class="t" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="importAuto" checked> <span><b>Auto-sort each row</b> — detect advertiser vs. machine location, category / venue type, and the nearest machine from the row's type column, name, city or coordinates. The picks below are only the fallback.</span></label>
-            <div class="import-row">
+            <label class="t" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="importAuto" checked> <span><b>Auto-sort each row</b> — use the row's type, name, city or coordinates. Unrecognized types use the list type above; uncertain categories and machines are flagged for review.</span></label>
+            <div class="import-row" id="importManual" hidden>
               <div class="field"><label id="importCategoryLabel">Category</label><select id="importCategory"></select></div>
               <div class="field"><label id="importMachineLabel">Machine</label><select id="importMachine"></select></div>
             </div>
@@ -1352,7 +1373,7 @@
     $('#fMachine').innerHTML = opts(ADS.machines.map((m) => [m.id, m.name, count((p) => p.machineId === m.id)]), lf.machine, 'All machines');
     const places = {}; list.forEach((p) => { const pl = placeOf(p); if (pl) places[pl] = (places[pl] || 0) + 1; });
     $('#fPlace').innerHTML = opts(Object.entries(places).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, c]) => [k, k, c]), lf.place, 'All places');
-    $('#fImport').innerHTML = opts((prospecting.imports || []).filter((im) => (im.targetType === 'location') === (lf.seg === 'location')).map((im) => [im.id, `${im.filename.replace(/\.(csv|tsv|txt)$/i, '').slice(0, 38)} · ${fmtDate(iso(new Date(im.importedAt)))}`, im.imported + (im.merged || 0)]), lf.importId, 'Any import');
+    $('#fImport').innerHTML = opts((prospecting.imports || []).filter((im) => im.autoSort || (im.targetType === 'location') === (lf.seg === 'location')).map((im) => [im.id, `${im.filename.replace(/\.(csv|tsv|txt)$/i, '').slice(0, 38)} · ${fmtDate(iso(new Date(im.importedAt)))}`, im.imported + (im.merged || 0)]), lf.importId, 'Any import');
     $('#fOutcome').innerHTML = opts(OUTCOME_LABELS, lf.outcome, 'Any outcome');
     $('#fTouched').value = lf.touched; $('#fHas').value = lf.has; $('#fSort').value = lf.sort;
     $('#topRatedHint').hidden = lf.sort !== 'top-rated';
@@ -1385,7 +1406,7 @@
       const moreE = Math.max(0, allEmails(p).length - 1), moreP = Math.max(0, allPhones(p).length - 1);
       const open = openProspectId === p.id;
       return `<tr class="row ${due ? 'is-due' : p.status === 'new' ? 'is-new' : ''} ${open ? 'is-open' : ''}" data-pid="${esc(p.id)}" data-pa="toggle">
-        <td class="who"><strong>${esc(p.business)}</strong><span>${esc(catLabel(p))}${placeOf(p) ? ` · ${esc(placeOf(p))}` : ''}${p.distanceMiles != null ? ` · ${p.distanceMiles} mi` : ''}${p.rating ? ` · ${p.rating}★` : ''}${p.score != null ? ` · <span class="score ${p.score >= 70 ? 'hi' : p.score >= 50 ? 'mid' : ''}" title="Fit score">${p.score}</span>` : ''}</span></td>
+        <td class="who"><strong>${esc(p.business)}</strong>${p.autoSortReview?.length ? ' <span class="badge amber">Needs review</span>' : ''}<span>${esc(catLabel(p))}${placeOf(p) ? ` · ${esc(placeOf(p))}` : ''}${p.distanceMiles != null ? ` · ${p.distanceMiles} mi` : ''}${p.rating ? ` · ${p.rating}★` : ''}${p.score != null ? ` · <span class="score ${p.score >= 70 ? 'hi' : p.score >= 50 ? 'mid' : ''}" title="Fit score">${p.score}</span>` : ''}</span></td>
         <td class="who">${c ? `<strong style="font-weight:600;">${esc(c.name)}</strong><span>${esc(c.title || (isLoc(p) ? 'Owner / GM' : ''))}</span>` : `<span>${isLoc(p) ? 'Owner / GM' : 'No decision-maker yet'}</span>`}</td>
         <td class="contact">${email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>${moreE ? `<span style="display:inline;font-size:0.7rem;"> +${moreE}</span>` : ''}` : '<span>no email</span>'}${phone ? `<a href="tel:${esc(phone.e164 || phone.value)}">${esc(phone.value)}</a>${moreP ? `<span style="display:inline;font-size:0.7rem;"> +${moreP}</span>` : ''}` : '<span>no phone</span>'}</td>
         ${CHANNELS.map((ch) => box(p, ch)).join('')}
@@ -1592,7 +1613,7 @@
         ${p.previewUrl ? `<div class="row-actions"><button class="btn btn-sm" data-pa="copy" data-pid="${esc(p.id)}" data-what="preview">Copy preview link</button><a class="btn btn-sm" href="${esc(p.previewUrl)}" target="_blank" rel="noopener">Open preview</a></div>` : ''}
         ${artPanel(p)}
       </div>`;
-    const machineSel = `<select class="inline" data-pa="pfield" data-pid="${esc(p.id)}" data-key="machineId">${loc ? '<option value="all">All routes</option>' : ''}${ADS.machines.map((m) => `<option value="${m.id}" ${p.machineId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
+    const machineSel = `<select class="inline" data-pa="pfield" data-pid="${esc(p.id)}" data-key="machineId">${!p.machineId ? '<option value="" selected disabled>Unassigned — select a machine</option>' : ''}${loc ? '<option value="all">All routes</option>' : ''}${ADS.machines.map((m) => `<option value="${m.id}" ${p.machineId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
     const catSel = loc ? '' : `<select class="inline" data-pa="pfield" data-pid="${esc(p.id)}" data-key="categoryId">${ADS.categories.map((cc) => `<option value="${cc.id}" ${p.categoryId === cc.id ? 'selected' : ''}>${esc(cc.label)}</option>`).join('')}</select>`;
     const nearest = closestMachine(p, ADS.machines);
     const missingMachines = ADS.machines.filter((m) => ![m.lat, m.lng].every(Number.isFinite)).length;
@@ -1608,7 +1629,8 @@
         ${['lost', 'skipped'].includes(p.status) ? `<button class="btn btn-sm" data-pa="status" data-pid="${esc(p.id)}" data-status="${p.drafts ? 'drafted' : 'new'}">Reopen</button>` : `<button class="btn btn-sm" data-pa="status" data-pid="${esc(p.id)}" data-status="skipped">Skip</button>`}
         <button class="btn btn-sm btn-danger" data-pa="delete" data-pid="${esc(p.id)}">Delete</button>
       </div>`;
-    const company = `<h4>${loc ? 'Venue' : 'Company'} <span class="lite">— edit any field, it saves when you click away</span></h4><div class="${loc ? 'kv kv-edit' : 'company-fields'}">${info}</div>${loc ? '' : socialsHtml}`;
+    const review = p.autoSortReview?.length ? `<p class="t" style="margin-bottom:10px;"><b>Auto-sort needs review:</b> ${esc(p.autoSortReview.join(', '))}. Confirm the lead type and update its details as needed. <label>Lead type <select class="inline" data-pa="pfield" data-pid="${esc(p.id)}" data-key="leadType"><option value="advertiser" ${!loc ? 'selected' : ''}>Advertiser</option><option value="location" ${loc ? 'selected' : ''}>Machine location</option></select></label> <button class="btn btn-sm" data-pa="sort-reviewed" data-pid="${esc(p.id)}">Mark reviewed</button></p>` : '';
+    const company = `${review}<h4>${loc ? 'Venue' : 'Company'} <span class="lite">— edit any field, it saves when you click away</span></h4><div class="${loc ? 'kv kv-edit' : 'company-fields'}">${info}</div>${loc ? '' : socialsHtml}`;
     const extras = loc ? `${socialsHtml}<h4 style="margin-top:12px;">Extra phone numbers</h4>${altEditor('prospect', p.id, 'phone', p.altPhones)}<h4 style="margin-top:12px;">Extra emails</h4>${altEditor('prospect', p.id, 'email', p.altEmails)}` : '';
     const notes = `<div class="block"><h4>Notes</h4><textarea class="notes" data-pa="notes" data-pid="${esc(p.id)}" placeholder="${loc ? 'Who you met, floor space, foot traffic, objections…' : 'Call notes, objections, who referred you…'}">${esc(p.notes || '')}</textarea></div>`;
     const distanceHtml = `<div class="block distance-card"><h4>Nearest machine</h4>
@@ -1802,6 +1824,30 @@
     [/^(rating|stars|google ?rating|score|average ?rating)$/i, 'rating'], [/^(reviews?|reviews? ?count|ratings|user ?ratings ?total|num(ber)? ?(of )?reviews|review ?total|total ?reviews)$/i, 'reviews'], [/^(category|type|categories|main ?category|industry|query)$/i, 'category'],
     [/^(notes?|note|description|comment)$/i, 'notes'], [/^(logo|logo ?url|image|photo)$/i, 'logoUrl'], [/^(maps? ?url|google ?maps? ?url|maps ?link|place ?url|link)$/i, 'mapsUrl'],
   ];
+  function buildLeadSearchPrompt({ machine, category, radius, count, existing }) {
+    const center = machine.address || ([machine.lat, machine.lng].every(Number.isFinite) ? `${machine.lat}, ${machine.lng}` : '');
+    if (!center) throw new Error('Add an address or coordinates to this machine before creating a prompt.');
+    const names = existing.map((p) => [p.business, p.address || [p.city, p.state].filter(Boolean).join(', ')].filter(Boolean).join(' — ')).filter(Boolean);
+    return `Use web search to find up to ${count} real, currently operating ${category} within ${radius} miles of ${machine.name}, ${center}. Use straight-line distance when possible; if unsure whether a business is within the radius, say so in Notes. Do not invent businesses, contact details, locations, ratings, or sources. If fewer can be verified, return fewer.\n\nExclude the existing businesses listed below, taking location into account for different branches. Avoid duplicates in your results. If you cannot process the entire exclusion list, say so instead of claiming you checked it.\n\nReturn a downloadable CSV if possible; otherwise output only CSV text that can be copied into a file. Use this exact header:\nName,Phone,Website,Address,City,Email,Category,Latitude,Longitude,Rating,Reviews,Maps URL,Notes\n\nQuote CSV fields containing commas, quotes, or line breaks. Include only publicly available information you can verify; leave unknown fields blank. Include source URLs and any uncertainty in Notes. Do not guess email addresses or coordinates.\n\nExisting businesses (${names.length}):\n${names.length ? names.map((name) => `- ${name}`).join('\n') : '(none)'}`;
+  }
+  function populateLeadPromptMachines() {
+    const select = $('#leadPromptMachine');
+    const current = select.value;
+    select.innerHTML = '<option value="">Select a machine</option>' + ADS.machines.map((m) => `<option value="${esc(m.id)}">${esc(m.name)} — ${esc(m.city)}</option>`).join('');
+    if (ADS.machines.some((m) => m.id === current)) select.value = current;
+  }
+  $('#leadPromptForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const machine = ADS.machines.find((m) => m.id === $('#leadPromptMachine').value);
+    const category = $('#leadPromptCategory').value.trim();
+    if (!machine || !category) return toast('Select a machine and enter a business type.');
+    try {
+      $('#leadPromptOutput').value = buildLeadSearchPrompt({ machine, category, radius: $('#leadPromptRadius').value, count: $('#leadPromptCount').value, existing: prospects });
+      $('#leadPromptCopy').disabled = false;
+    } catch (err) { toast(err.message); }
+  });
+  $('#leadPromptOutput').addEventListener('input', (e) => { $('#leadPromptCopy').disabled = !e.target.value.trim(); });
+  $('#leadPromptCopy').addEventListener('click', () => copyText($('#leadPromptOutput').value, 'Search prompt copied'));
   function parseDelimited(text) {
     const first = text.split(/\r?\n/).find((l) => l.trim()) || '';
     const delim = [['\t', (first.match(/\t/g) || []).length], [',', (first.match(/,/g) || []).length], [';', (first.match(/;/g) || []).length]].sort((a, b) => b[1] - a[1])[0];
@@ -1838,12 +1884,19 @@
     const loc = type === 'location';
     $$('.itype').forEach((b) => b.classList.toggle('active', b.dataset.itype === type));
     $('#importStep2Title').textContent = loc ? 'Venue type and territory' : 'Which category and machine?';
-    $('#importStep2Sub').textContent = loc ? 'Used to group the venues and pick the pitch. You can change it per venue later.' : 'Everyone in the file gets this category and is pitched for this machine. You can change it per lead later.';
+    updateImportMode();
     $('#importCategoryLabel').textContent = loc ? 'Venue type' : 'Category';
     $('#importMachineLabel').textContent = loc ? 'Territory / route' : 'Machine they will advertise on';
     $('#importCategory').innerHTML = loc ? VENUE_TYPES.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('') : ADS.categories.map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join('');
     $('#importMachine').innerHTML = (loc ? '<option value="all">All routes</option>' : '') + ADS.machines.map((m) => `<option value="${m.id}">${esc(m.name)} — ${esc(m.city)}</option>`).join('');
     try { const last = JSON.parse(localStorage.getItem(`kwigz-import-${type}`) || '{}'); if (last.categoryId && [...$('#importCategory').options].some((o) => o.value === last.categoryId)) $('#importCategory').value = last.categoryId; if (last.machineId && [...$('#importMachine').options].some((o) => o.value === last.machineId)) $('#importMachine').value = last.machineId; } catch {}
+    if (importParsed) renderImportPreview();
+  }
+  function updateImportMode() {
+    const auto = $('#importAuto').checked;
+    $('#importManual').hidden = auto;
+    $('#importStep2Title').textContent = auto ? 'How should rows be sorted?' : (importType === 'location' ? 'Venue type and territory' : 'Which category and machine?');
+    $('#importStep2Sub').textContent = auto ? 'Each row is sorted separately. Rows that cannot be fully sorted are flagged for review.' : (importType === 'location' ? 'Used to group the venues and pick the pitch. You can change it per venue later.' : 'Everyone in the file gets this category and is pitched for this machine. You can change it per lead later.');
     if (importParsed) renderImportPreview();
   }
   function prepareImport(text, filename = '') {
@@ -1875,10 +1928,11 @@
     const nEmail = has('email', (v) => EMAIL_RE.test(v) && !/placeholder@/i.test(v)), nPhone = has('phone', (v) => v.replace(/\D/g, '').length >= 10);
     const catName = loc ? $('#importCategory').value : catById($('#importCategory').value).label;
     const mName = $('#importMachine').value === 'all' ? 'all routes' : machineById($('#importMachine').value).name;
-    $('#importHint').textContent = ok ? `${nEmail} with an email · ${nPhone} with a phone · as ${catName} for ${mName}. Existing businesses get their blanks filled in, not duplicated.` : 'Pick which column is the business name.';
-    $('#importBtn').textContent = ok ? `Import ${rows.length} ${loc ? 'location' : 'advertiser lead'}${rows.length === 1 ? '' : 's'}` : 'Import';
+    $('#importHint').textContent = ok ? `${nEmail} with an email · ${nPhone} with a phone · ${$('#importAuto').checked ? 'auto-sort each row; uncertain results need review' : `as ${catName} for ${mName}`}. Existing businesses get their blanks filled in, not duplicated.` : 'Pick which column is the business name.';
+    $('#importBtn').textContent = ok ? `Import ${rows.length} ${$('#importAuto').checked ? 'row' : loc ? 'location' : 'advertiser lead'}${rows.length === 1 ? '' : 's'}` : 'Import';
   }
   $$('.itype').forEach((b) => b.addEventListener('click', () => setImportType(b.dataset.itype)));
+  $('#importAuto').addEventListener('change', updateImportMode);
   $('#importText').addEventListener('input', (e) => { $('#importFileName').textContent = ''; prepareImport(e.target.value); });
   $('#importFile').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
@@ -1896,9 +1950,10 @@
     const objs = rows.map((r) => { const o = {}; mapping.forEach((f, i) => { if (!f || !r[i]) return; (o[f] ||= []).push(r[i]); }); return o; }).filter((o) => o.business);
     $('#importBtn').disabled = true; $('#importBtn').textContent = 'Importing…';
     try {
-      const r = await api('/api/prospecting/imports', { method: 'POST', body: JSON.stringify({ targetType: importType, leadType: importType, categoryId: $('#importCategory').value, venueType: loc ? $('#importCategory').value : '', machineId: $('#importMachine').value || 'all', autoSort: $('#importAuto').checked, rows: objs, raw, filename }) });
-      try { localStorage.setItem(`kwigz-import-${importType}`, JSON.stringify({ categoryId: $('#importCategory').value, machineId: $('#importMachine').value })); } catch {}
-      const as = r.import.autoSort; const asTxt = as ? ` · sorted ${as.advertiser} advertisers / ${as.location} locations / ${as.unsorted} fallback` : '';
+      const autoSort = $('#importAuto').checked;
+      const r = await api('/api/prospecting/imports', { method: 'POST', body: JSON.stringify({ targetType: importType, leadType: importType, ...(!autoSort ? { categoryId: $('#importCategory').value, venueType: loc ? $('#importCategory').value : '', machineId: $('#importMachine').value || 'all' } : {}), autoSort, rows: objs, raw, filename }) });
+      if (!autoSort) { try { localStorage.setItem(`kwigz-import-${importType}`, JSON.stringify({ categoryId: $('#importCategory').value, machineId: $('#importMachine').value })); } catch {} }
+      const as = r.import.autoSort; const asTxt = as ? ` · sorted ${as.advertiser} advertisers / ${as.location} locations · ${as.review} new leads need review (check both tabs)` : '';
       const mf = r.import.mergedFields || {}; const mfTxt = Object.entries(mf).map(([k, v]) => `${v} ${k}`).slice(0, 4).join(', ');
       toast(`${r.import.imported} new${r.import.merged ? ` · ${r.import.merged} existing filled in${mfTxt ? ` (${mfTxt})` : ''}` : ''}${r.import.duplicates ? ` · ${r.import.duplicates} already complete` : ''}${r.import.skipped ? ` · ${r.import.skipped} skipped` : ''}${asTxt}`);
       $('#importText').value = ''; $('#importFileName').textContent = ''; $('#importStep4').hidden = true; importParsed = null; $('#importBtn').textContent = 'Import';
@@ -1910,14 +1965,15 @@
   });
   function renderImport() {
     if (!$('#importCategory').options.length) setImportType(importType);
+    populateLeadPromptMachines();
     const list = prospecting.imports || [];
     $('#importCountSub').textContent = list.length ? `${list.length} total` : 'none yet';
     $('#importList').innerHTML = list.length ? list.slice(0, 30).map((im) => {
       const loc = im.targetType === 'location';
       const mName = im.machineId === 'all' ? 'All routes' : machineById(im.machineId).name;
       return `<div class="import-item">
-        <span class="badge ${loc ? 'green' : 'purple'}">${loc ? 'Locations' : 'Advertisers'} · ${esc(catById(im.categoryId).label)}</span>
-        <span class="sp"><b>${esc(im.filename || 'pasted rows')}</b> <span class="t">· ${im.imported} new${im.merged ? `, ${im.merged} filled in` : ''}${im.duplicates ? `, ${im.duplicates} dup` : ''}${im.phonesLookedUp ? `, ${im.phonesLookedUp} phones found` : ''} · ${esc(mName)} · ${timeAgo(im.importedAt)}</span></span>
+        <span class="badge ${loc ? 'green' : 'purple'}">${im.autoSort ? 'Auto-sorted' : `${loc ? 'Locations' : 'Advertisers'} · ${esc(catById(im.categoryId).label)}`}</span>
+        <span class="sp"><b>${esc(im.filename || 'pasted rows')}</b> <span class="t">· ${im.imported} new${im.merged ? `, ${im.merged} filled in` : ''}${im.duplicates ? `, ${im.duplicates} dup` : ''}${im.phonesLookedUp ? `, ${im.phonesLookedUp} phones found` : ''}${im.autoSort ? ` · ${im.autoSort.review ?? im.autoSort.unsorted} initially needed review` : ` · ${esc(mName)}`} · ${timeAgo(im.importedAt)}</span></span>
         <button class="btn btn-sm" data-import="${esc(im.id)}" data-ia="view" data-type="${loc ? 'location' : 'advertiser'}">View leads</button>
         ${im.file ? `<button class="btn btn-sm" data-import="${esc(im.id)}" data-ia="file">Open file</button>` : ''}
         <button class="btn btn-sm btn-danger" data-import="${esc(im.id)}" data-ia="delete" title="Removes the import record and file. Businesses stay.">×</button>
@@ -2175,6 +2231,7 @@
       if (pa === 'toggle' && e.target.closest('button, label')) return;
       const id = t.dataset.pid; const p = prospects.find((x) => x.id === id);
       if (!p) return;
+      if (pa === 'sort-reviewed') { await patchProspect(id, { autoSortReviewed: true }, 'Review confirmed'); renderLeads(); return; }
       if (pa === 'toggle') { openProspectId = openProspectId === id ? null : id; draftTab = outreachOrder(p)[0]; renderLeads(); return; }
       if (pa === 'contact-extra-toggle') {
         const kind = t.dataset.kind, key = `${id}:${kind}`;
@@ -2419,7 +2476,7 @@
       const cat = ADS.categories.find((c) => c.id === p.categoryId);
       const rating = googleRating(p);
       const sub = [catLabel(p), placeOf(p), p.distanceMiles != null ? `${Math.round(p.distanceMiles)} mi` : '', lf.sort === 'top-rated' ? (rating === null ? 'No Google rating' : `${rating}★ · ${Number(p.reviews) > 0 ? `${Number(p.reviews)} reviews` : 'No reviews on file'}`) : ''].filter(Boolean).join(' · ');
-      return `<button class="m-card" data-m-open="${esc(p.id)}"><div class="m-row"><div class="grow"><h3>${p.starred ? '<span style="color:#f5a300;">★</span> ' : ''}${esc(p.business)}</h3><div class="m-sub">${esc(sub)}</div></div>${!isLoc(p) && cat ? dollars(cat) : ''}</div><div class="m-sub" style="margin-top:8px;">${mStatusBadge(p)}${mDots(p)}</div></button>`;
+      return `<button class="m-card" data-m-open="${esc(p.id)}"><div class="m-row"><div class="grow"><h3>${p.starred ? '<span style="color:#f5a300;">★</span> ' : ''}${esc(p.business)}</h3><div class="m-sub">${esc(sub)}</div></div>${!isLoc(p) && cat ? dollars(cat) : ''}</div><div class="m-sub" style="margin-top:8px;">${mStatusBadge(p)}${p.autoSortReview?.length ? ' <span class="badge amber">Needs review</span>' : ''}${mDots(p)}</div></button>`;
     }).join('');
     if (rows.length > mShown) html += `<button class="btn" style="width:100%;" data-m-more>Show more (${rows.length - mShown} left)</button>`;
     return html + (rows.length ? '' : '<div class="m-empty">No leads match.</div>');
