@@ -453,7 +453,7 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
 
   // Free alternative to Clay: the admin pastes/uploads a list; rows become prospects with
   // source:'import' and flow through the same drafts → mockup → AI art → outreach pipeline.
-  const IMPORT_FIELDS = ['business', 'phone', 'website', 'email', 'address', 'city', 'contactName', 'contactTitle', 'linkedinUrl', 'companyLinkedin', 'lat', 'lng', 'rating', 'reviews', 'category', 'venueType', 'notes', 'logoUrl', 'mapsUrl'];
+  const IMPORT_FIELDS = ['business', 'phone', 'website', 'email', 'address', 'city', 'state', 'contactName', 'contactTitle', 'linkedinUrl', 'companyLinkedin', 'lat', 'lng', 'rating', 'reviews', 'category', 'venueType', 'notes', 'logoUrl', 'mapsUrl'];
   const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
   const URL_RE = /https?:\/\/[^\s"'<>)]+|(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s"'<>)]*)?/i;
   // A field may come from several columns (Clay exports "Find Work Email", "Find Work Email (2)"…).
@@ -596,7 +596,7 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
       const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email) ? row.email.toLowerCase() : '';
       const contactName = row.contactName || '';
       const contacts = contactName || email || row.linkedinUrl ? [{ name: contactName || row.business, firstName: contactName ? firstNameOf(contactName) : '', title: row.contactTitle || (contactName ? '' : 'Business'), linkedinUrl: /linkedin\.com\/in\//.test(row.linkedinUrl) ? row.linkedinUrl : '', city: row.city, email, emailSource: email ? 'import' : '', mobile: '' }] : [];
-      const city = row.city || (row.address.match(/,\s*([A-Za-z .'-]+),\s*[A-Z]{2}\b/) || [])[1] || rMachine.city || '';
+      const city = row.city || (row.address.match(/,\s*([A-Za-z .'-]+),\s*[A-Z]{2}\b/) || [])[1] || '';
       const venueType = clean(row.venueType || rVenueType || (rIsLocation ? (row.category || rCategory.label) : ''), 60);
       const p = {
         id: newId('P'), source: 'import', importId, clayCompanyId: null,
@@ -604,7 +604,7 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
         venueType,
         business: row.business, domain, website: domain ? (/^https?:\/\//.test(row.website) ? row.website : `https://${domain}`) : '',
         linkedinUrl: /linkedin\.com\/company\//.test(row.companyLinkedin) ? row.companyLinkedin : '',
-        industry: row.category, size: '', revenue: '', description: row.notes, city: clean(city, 80), state: '', postalCode: '', address: row.address,
+        industry: row.category, size: '', revenue: '', description: row.notes, city: clean(city, 80), state: clean(row.state, 40), postalCode: '', address: row.address,
         lat: geo ? lat : null, lng: geo ? lng : null, specialties: row.category ? [row.category] : [],
         logoUrl: /^https?:\/\//.test(row.logoUrl) ? row.logoUrl : (domain ? faviconFor(domain) : ''),
         rating: Number(row.rating) || null, reviews: Number(String(row.reviews).replace(/[^\d]/g, '')) || null, mapsUrl: /^https?:\/\//.test(row.mapsUrl) ? row.mapsUrl : '',
@@ -662,6 +662,7 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
     }
     set('address', row.address);
     set('city', row.city || (row.address.match(/,\s*([A-Za-z .'-]+),\s*[A-Z]{2}\b/) || [])[1]);
+    set('state', row.state);
     if (/linkedin\.com\/company\//.test(row.companyLinkedin) && !p.linkedinUrl) { p.linkedinUrl = row.companyLinkedin; filled.push('companyLinkedin'); }
     if (/^https?:\/\//.test(row.mapsUrl)) set('mapsUrl', row.mapsUrl);
     if (Number(row.rating) && !p.rating) { p.rating = Number(row.rating); filled.push('rating'); }
@@ -820,7 +821,7 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
     if (body.reviewedFields !== undefined) {
       if (!body.reviewedFields || typeof body.reviewedFields !== 'object' || Array.isArray(body.reviewedFields)) throw new Error('Invalid reviewed fields');
       for (const [field, checked] of Object.entries(body.reviewedFields)) {
-        if (!['business', 'website', 'address', 'city', 'mapsUrl', 'industry'].includes(field) || typeof checked !== 'boolean') throw new Error('Invalid reviewed field');
+        if (!['business', 'website', 'address', 'city', 'state', 'mapsUrl', 'industry'].includes(field) || typeof checked !== 'boolean') throw new Error('Invalid reviewed field');
       }
       p.reviewedFields = { ...(p.reviewedFields || {}), ...body.reviewedFields };
     }
@@ -846,6 +847,11 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
       const city = clean(body.city, 80);
       if (city !== p.city) { p.lat = null; p.lng = null; p.distanceMiles = null; }
       p.city = city;
+    }
+    if (body.state !== undefined) {
+      const state = clean(body.state, 40);
+      if (state !== p.state) { p.lat = null; p.lng = null; p.distanceMiles = null; }
+      p.state = state;
     }
     if (body.lat !== undefined || body.lng !== undefined) {
       if (body.lat === undefined || body.lng === undefined) throw new Error('Enter both latitude and longitude');

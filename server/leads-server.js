@@ -38,6 +38,7 @@ const vm = require('vm');
 const { createClayClient } = require('./clay');
 const { createGeminiClient } = require('./gemini');
 const { createProspecting, readCoordinates, normalizeAltEmails, normalizeAltPhones } = require('./prospecting');
+const { lookupWebsite } = require('./website-lookup');
 const prospectingConfig = require('./prospecting-config');
 
 const PORT = process.env.PORT === undefined ? 8000 : Number(process.env.PORT);
@@ -810,12 +811,19 @@ async function handleProspectingRoute(req, res, p) {
       return sendJson(res, 200, { ok: true, count: generated.length, ids: generated.map((x) => x.id) });
     } catch (err) { return prospectingError(res, err); }
   }
-  const prospectMatch = p.match(/^\/api\/prospects\/([^/]+)(?:\/(outreach|find-mobile|logo|art)(?:\/([a-z0-9-]+))?)?$/);
+  const prospectMatch = p.match(/^\/api\/prospects\/([^/]+)(?:\/(outreach|find-mobile|website-lookup|logo|art)(?:\/([a-z0-9-]+))?)?$/);
   if (!prospectMatch) return false;
   const id = decodeURIComponent(prospectMatch[1]);
   const action = prospectMatch[2];
   const variantId = prospectMatch[3];
   try {
+    if (action === 'website-lookup' && req.method === 'POST') {
+      const prospect = prospecting.readProspects().find((item) => item.id === id);
+      if (!prospect) return sendJson(res, 404, { ok: false, error: 'Prospect not found' });
+      const { field } = await readJsonBody(req);
+      const result = await lookupWebsite(prospect.website, field);
+      return sendJson(res, 200, { ok: true, ...result });
+    }
     if (!action && req.method === 'PATCH') {
       const updated = prospecting.patchProspect(id, await readJsonBody(req));
       return updated ? sendJson(res, 200, { ok: true, prospect: { ...updated, mockup: prospecting.mockupSpec(updated) } }) : sendJson(res, 404, { ok: false, error: 'Prospect not found' });

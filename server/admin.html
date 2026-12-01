@@ -280,7 +280,7 @@
     .lead-example-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(160px, 45%); gap: 12px; overflow-x: auto; padding-bottom: 8px; overscroll-behavior-x: contain; }
     .lead-example-grid img { display: block; width: 100%; height: auto; border-radius: 8px; }
     .lead-example-grid a { display: block; color: var(--ink); font-size: 0.75rem; margin-top: 5px; }
-    @media (max-width: 700px) { .company-field { grid-template-columns: 90px minmax(0, 1fr) auto; } .company-field-actions { gap: 4px; } .company-field .contact-check { font-size: 0; } .company-field .contact-check input { font-size: initial; } }
+    @media (max-width: 700px) { .company-field { grid-template-columns: 90px minmax(0, 1fr) auto; } .company-field-actions { gap: 4px; } .company-field:has([data-pa="website-lookup"]) { grid-template-columns: 90px minmax(0, 1fr); } .company-field:has([data-pa="website-lookup"]) .company-field-actions { grid-column: 2; flex-wrap: wrap; } .company-field .contact-check { font-size: 0; } .company-field .contact-check input { font-size: initial; } }
     .mock { background: #111; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
     .mock canvas { width: 100%; height: auto; display: block; }
     .mock-sm { max-width: 420px; }
@@ -797,6 +797,18 @@
   </div>
 </dialog>
 
+<dialog id="lookupModal" aria-labelledby="lookupTitle">
+  <form class="modal" method="dialog">
+    <h3 id="lookupTitle">Review website result</h3>
+    <p class="hint">Verify that the result belongs to this business and branch before saving.</p>
+    <div class="field"><label for="lookupResult">Result</label><select id="lookupResult"></select></div>
+    <p class="hint">Source: <a id="lookupSource" target="_blank" rel="noopener"></a></p>
+    <p class="hint" id="lookupExisting"></p>
+    <p class="hint" id="lookupWarning"></p>
+    <div class="modal-actions"><button class="btn" value="cancel">Cancel</button><button class="btn btn-primary" value="save">Save result</button></div>
+  </form>
+</dialog>
+
 <!-- MOBILE ADMIN (phones only) -->
 <div id="mob">
   <header class="m-top">
@@ -932,7 +944,7 @@
   };
   // Channels we actually have details for come first; the usual order is kept within each group.
   const outreachOrder = (p) => (isLoc(p) ? ['visit', 'call', 'email', 'sms'] : ['email', 'sms', 'linkedin', 'instagram', 'facebook', 'tiktok', 'call', 'visit']).map((k, i) => [k, i]).sort((a, b) => (hasChannel(p, b[0]) - hasChannel(p, a[0])) || a[1] - b[1]).map(([k]) => k);
-  const socialSearchUrl = (p, ch) => `https://www.google.com/search?q=${encodeURIComponent([p.business, p.city, SOCIAL_CH[ch]].filter(Boolean).join(' '))}`;
+  const socialSearchUrl = (p, ch) => `https://www.google.com/search?q=${encodeURIComponent([p.business, searchLocation(p), SOCIAL_CH[ch]].filter(Boolean).join(' '))}`;
   const CHANNEL_LABEL = { email: 'Email', sms: 'Text', linkedin: 'LinkedIn', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', call: 'Call', visit: 'Visit', other: 'Follow-up' };
   const isLoc = (p) => p.leadType === 'location';
   const followUpDue = (p) => p.status === 'contacted' && p.nextFollowUpAt && p.nextFollowUpAt <= todayISO;
@@ -1497,13 +1509,77 @@
     return closest;
   }
 
+  const US_STATES = 'AL:Alabama|AK:Alaska|AZ:Arizona|AR:Arkansas|CA:California|CO:Colorado|CT:Connecticut|DE:Delaware|DC:District of Columbia|FL:Florida|GA:Georgia|HI:Hawaii|ID:Idaho|IL:Illinois|IN:Indiana|IA:Iowa|KS:Kansas|KY:Kentucky|LA:Louisiana|ME:Maine|MD:Maryland|MA:Massachusetts|MI:Michigan|MN:Minnesota|MS:Mississippi|MO:Missouri|MT:Montana|NE:Nebraska|NV:Nevada|NH:New Hampshire|NJ:New Jersey|NM:New Mexico|NY:New York|NC:North Carolina|ND:North Dakota|OH:Ohio|OK:Oklahoma|OR:Oregon|PA:Pennsylvania|RI:Rhode Island|SC:South Carolina|SD:South Dakota|TN:Tennessee|TX:Texas|UT:Utah|VT:Vermont|VA:Virginia|WA:Washington|WV:West Virginia|WI:Wisconsin|WY:Wyoming'.split('|').map((s) => s.split(':'));
+  function locationParts(p) {
+    const address = String(p.address || ''), cityField = String(p.city || '').trim();
+    const stateCode = (value) => {
+      const text = String(value || '').trim().toLowerCase();
+      return US_STATES.find(([code, name]) => text === code.toLowerCase() || text === name.toLowerCase())?.[0] || '';
+    };
+    const findState = (text) => {
+      const parts = String(text || '').split(',');
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const code = stateCode(parts[i].replace(/\s+\d{5}(?:-\d{4})?\s*$/, ''));
+        if (code) return { code, index: i, parts };
+      }
+      return null;
+    };
+    const addressState = findState(address), cityState = findState(cityField);
+    const state = addressState?.code || stateCode(p.state) || cityState?.code || '';
+    const addressCity = addressState?.index >= 2 ? addressState.parts[addressState.index - 1].trim() : '';
+    const city = addressCity || (cityState && cityState.code !== state ? '' : cityField.split(',')[0].trim());
+    return { city, state };
+  }
+
+  function searchLocation(p) {
+    const { city, state } = locationParts(p);
+    return [city, state].filter(Boolean).join(', ');
+  }
+
+  function approximateAddress(address) {
+    return /^\s*(?:~|about\b|approx(?:imately)?\.?\b)/i.test(address || '') || /\barea\b/i.test(address || '');
+  }
+
+  function locationMachine(p, machines) {
+    const { city, state } = locationParts(p);
+    if (!state) return null;
+    const candidates = machines.filter((m) => locationParts(m).state === state);
+    const cityMatches = city ? candidates.filter((m) => locationParts(m).city.toLowerCase() === city.toLowerCase()) : [];
+    if (cityMatches.length === 1) return { machine: cityMatches[0], reason: 'same city and state' };
+    if (!cityMatches.length && candidates.length === 1) return { machine: candidates[0], reason: 'only machine in the same state' };
+    return null;
+  }
+
   function machineDirections(p, machines, nearest) {
-    const machine = nearest?.machine || machines.find((m) => m.id === p.machineId);
+    const matched = nearest ? null : locationMachine(p, machines);
+    const machine = nearest?.machine || matched?.machine || machines.find((m) => m.id === p.machineId);
     if (!machine) return null;
-    const origin = p.address || (Number.isFinite(p.lat) && Number.isFinite(p.lng) ? `${p.lat},${p.lng}` : [p.business, p.city, p.state].filter(Boolean).join(', '));
+    const location = locationParts(p);
+    const machineState = locationParts(machine).state;
+    if (!nearest && !matched && location.state && machineState && location.state !== machineState) return null;
+    const approximate = approximateAddress(p.address);
+    const address = approximate ? '' : (p.address || '');
+    const origin = address ? [address, location.city && !address.toLowerCase().includes(location.city.toLowerCase()) ? location.city : '', location.state && !locationParts({ address }).state ? location.state : ''].filter(Boolean).join(', ')
+      : Number.isFinite(p.lat) && Number.isFinite(p.lng) ? `${p.lat},${p.lng}` : [p.business, location.city, location.state].filter(Boolean).join(', ');
     const destination = machine.address || (Number.isFinite(machine.lat) && Number.isFinite(machine.lng) ? `${machine.lat},${machine.lng}` : [machine.name, machine.city].filter(Boolean).join(', '));
     if (!origin || !destination) return null;
-    return { machine, nearest: Boolean(nearest), url: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}` };
+    return { machine, nearest: Boolean(nearest), reason: matched?.reason || '', approximate, url: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}` };
+  }
+
+  function reviewWebsiteResult(p, kind, results, warning) {
+    const dialog = $('#lookupModal'), select = $('#lookupResult'), source = $('#lookupSource');
+    $('#lookupTitle').textContent = `Review ${kind} for ${p.business}`;
+    select.innerHTML = results.map((item, index) => `<option value="${index}">${esc(item.value)}</option>`).join('');
+    const existing = kind === 'linkedin' ? p.linkedinUrl : ['instagram', 'facebook', 'tiktok'].includes(kind) ? socialProfile(p, kind) : p[kind];
+    $('#lookupExisting').textContent = existing && kind !== 'email' ? `Saving replaces the current ${kind}: ${existing}` : kind === 'email' ? 'The result will be added to the saved emails.' : '';
+    $('#lookupWarning').textContent = warning || '';
+    const updateSource = () => { const url = results[Number(select.value)].source; source.textContent = url; source.href = url; };
+    select.onchange = updateSource; updateSource();
+    return new Promise((resolve) => {
+      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'save' ? results[Number(select.value)].value : null), { once: true });
+      dialog.returnValue = '';
+      dialog.showModal();
+    });
   }
 
   function prospectDetail(p, mobile = false) {
@@ -1515,18 +1591,19 @@
     const extrasKey = (kind) => `${p.id}:${kind}`;
     const extrasToggle = (kind, label, count) => `<button type="button" class="btn btn-sm contact-extra-toggle" data-pa="contact-extra-toggle" data-pid="${esc(p.id)}" data-kind="${kind}" aria-expanded="${contactExtrasOpen.has(extrasKey(kind))}" aria-label="Manage ${esc(label)}">+${count ? ` ${count}` : ''} ▾</button>`;
     const extrasPanel = (kind, content) => contactExtrasOpen.has(extrasKey(kind)) ? `<div class="contact-extra-panel">${content}</div>` : '';
+    const lookupButton = (key, label) => `<button type="button" class="btn btn-sm" data-pa="website-lookup" data-pid="${esc(p.id)}" data-kind="${esc(key)}" aria-label="Find ${esc(label)} on the business website">Find</button><a class="btn btn-sm" href="https://www.google.com/search?q=${encodeURIComponent([p.business, searchLocation(p), label].filter(Boolean).join(' '))}" target="_blank" rel="noopener" aria-label="Search Google for ${esc(label)}">Search</a>`;
     const field = (label, key, value, placeholder = '') => {
       if (!loc) {
-        const search = `https://www.google.com/search?q=${encodeURIComponent([p.business, p.city, key === 'business' ? '' : label].filter(Boolean).join(' '))}`;
+        const search = `https://www.google.com/search?q=${encodeURIComponent([p.business, searchLocation(p), key === 'business' ? '' : label].filter(Boolean).join(' '))}`;
         const direct = ['website', 'mapsUrl', 'linkedinUrl'].includes(key) && value ? cleanUrl(value)
-          : key === 'address' && value ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value)}`
+          : key === 'address' && value ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(approximateAddress(value) ? [p.business, searchLocation(p)].filter(Boolean).join(', ') : [value, searchLocation(p)].filter(Boolean).join(', '))}`
           : search;
         const icons = { business: 'store', website: 'document', address: 'map-pin', city: 'building', mapsUrl: 'map-pin', linkedinUrl: 'users', industry: 'briefcase' };
         const ch = key === 'linkedinUrl' ? 'linkedin' : '';
         const check = ch
           ? `<label class="contact-check"><input type="checkbox" data-ocheck="${ch}" data-pid="${esc(p.id)}" ${channelChecked(p, ch) ? 'checked' : ''} aria-label="Mark ${esc(label)} contacted" /> Contacted</label>`
           : `<label class="contact-check"><input type="checkbox" data-review-field="${key}" data-pid="${esc(p.id)}" ${p.reviewedFields?.[key] ? 'checked' : ''} aria-label="Mark ${esc(label)} reviewed" /> Reviewed</label>`;
-        return `<div class="company-field"><a class="field-link" href="${esc(search)}" target="_blank" rel="noopener" title="Search for ${esc(label)}">${icon(icons[key] || 'document')} ${esc(label)}</a><input class="inline" value="${esc(value || '')}" placeholder="${esc(placeholder)}" data-pa="pfield" data-pid="${esc(p.id)}" data-key="${key}" /><span class="company-field-actions"><a class="btn-link-icon" href="${esc(direct)}" target="_blank" rel="noopener" aria-label="Open or search ${esc(label)}">↗</a>${check}</span></div>`;
+        return `<div class="company-field"><a class="field-link" href="${esc(search)}" target="_blank" rel="noopener" title="Search for ${esc(label)}">${icon(icons[key] || 'document')} ${esc(label)}</a><input class="inline" value="${esc(value || '')}" placeholder="${esc(placeholder)}" data-pa="pfield" data-pid="${esc(p.id)}" data-key="${key}" /><span class="company-field-actions">${['address', 'city', 'state', 'linkedinUrl'].includes(key) ? lookupButton(key === 'linkedinUrl' ? 'linkedin' : key, label) : ['website', 'mapsUrl', 'industry'].includes(key) ? `<a class="btn btn-sm" href="${esc(search)}" target="_blank" rel="noopener">Search</a>` : ''}<a class="btn-link-icon" href="${esc(direct)}" target="_blank" rel="noopener" aria-label="Open or search ${esc(label)}">↗</a>${check}</span></div>`;
       }
       let link = '';
       if (value) {
@@ -1535,24 +1612,25 @@
         else if (key === 'address') link = rawLink(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([value, p.city].filter(Boolean).join(', '))}`, 'Find on Google Maps');
         else if (key === 'city' && !p.address) link = rawLink(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value)}`, 'Find on Google Maps');
       }
-      return `<div><span>${label}</span><b><span class="kv-input-wrap"><input class="inline" value="${esc(value || '')}" placeholder="${esc(placeholder)}" data-pa="pfield" data-pid="${esc(p.id)}" data-key="${key}" />${link}</span></b></div>`;
+      return `<div><span>${label}</span><b><span class="kv-input-wrap"><input class="inline" value="${esc(value || '')}" placeholder="${esc(placeholder)}" data-pa="pfield" data-pid="${esc(p.id)}" data-key="${key}" />${['address', 'city', 'state', 'linkedinUrl'].includes(key) ? lookupButton(key === 'linkedinUrl' ? 'linkedin' : key, label) : ''}${link}</span></b></div>`;
     };
     const info = [
       loc ? '' : '<h4>Primary contact</h4>',
       field('Business', 'business', p.business),
-      loc ? '' : `<div class="company-field"><a class="field-link" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent([p.business, p.city, 'phone'].filter(Boolean).join(' '))}">${icon('phone')} Phone</a><input class="inline" value="${esc(p.phone || '')}" placeholder="(602) 555-0100" data-pa="phone" data-pid="${esc(p.id)}" /><span class="company-field-actions"><a class="btn-link-icon" href="${esc(p.phone ? `tel:${p.phoneE164 || p.phone}` : `https://www.google.com/search?q=${encodeURIComponent([p.business, p.city, 'phone'].filter(Boolean).join(' '))}`)}" target="_blank" rel="noopener" aria-label="Call or search for phone">↗</a><label class="contact-check"><input type="checkbox" data-ocheck="call" data-pid="${esc(p.id)}" ${channelChecked(p, 'call') ? 'checked' : ''} aria-label="Mark call contacted" /> Call</label><label class="contact-check"><input type="checkbox" data-ocheck="sms" data-pid="${esc(p.id)}" ${channelChecked(p, 'sms') ? 'checked' : ''} aria-label="Mark text contacted" /> Text</label>${extrasToggle('phone', 'extra phone numbers', (p.altPhones || []).length)}</span></div>
+      loc ? '' : `<div class="company-field"><a class="field-link" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent([p.business, searchLocation(p), 'phone'].filter(Boolean).join(' '))}">${icon('phone')} Phone</a><input class="inline" value="${esc(p.phone || '')}" placeholder="(602) 555-0100" data-pa="phone" data-pid="${esc(p.id)}" /><span class="company-field-actions">${lookupButton('phone', 'phone')}<a class="btn-link-icon" href="${esc(p.phone ? `tel:${p.phoneE164 || p.phone}` : `https://www.google.com/search?q=${encodeURIComponent([p.business, searchLocation(p), 'phone'].filter(Boolean).join(' '))}`)}" target="_blank" rel="noopener" aria-label="Call or search for phone">↗</a><label class="contact-check"><input type="checkbox" data-ocheck="call" data-pid="${esc(p.id)}" ${channelChecked(p, 'call') ? 'checked' : ''} aria-label="Mark call contacted" /> Call</label><label class="contact-check"><input type="checkbox" data-ocheck="sms" data-pid="${esc(p.id)}" ${channelChecked(p, 'sms') ? 'checked' : ''} aria-label="Mark text contacted" /> Text</label>${extrasToggle('phone', 'extra phone numbers', (p.altPhones || []).length)}</span></div>
         ${extrasPanel('phone', altEditor('prospect', p.id, 'phone', p.altPhones))}
-        <div class="company-field"><a class="field-link" href="https://www.google.com/search?q=${encodeURIComponent([p.business, p.city, 'email'].filter(Boolean).join(' '))}" target="_blank" rel="noopener">${icon('document')} Email</a><input class="inline" value="${esc(pickEmail(p)?.value || '')}" placeholder="Add email using +" readonly /><span class="company-field-actions"><a class="btn-link-icon" href="${esc(pickEmail(p)?.value ? `mailto:${pickEmail(p).value}` : `https://www.google.com/search?q=${encodeURIComponent([p.business, p.city, 'email'].filter(Boolean).join(' '))}`)}" target="_blank" rel="noopener" aria-label="Email or search">↗</a><label class="contact-check"><input type="checkbox" data-ocheck="email" data-pid="${esc(p.id)}" ${channelChecked(p, 'email') ? 'checked' : ''} aria-label="Mark email contacted" /> Contacted</label>${extrasToggle('email', 'extra emails', (p.altEmails || []).length)}</span></div>
+        <div class="company-field"><a class="field-link" href="https://www.google.com/search?q=${encodeURIComponent([p.business, searchLocation(p), 'email'].filter(Boolean).join(' '))}" target="_blank" rel="noopener">${icon('document')} Email</a><input class="inline" value="${esc(pickEmail(p)?.value || '')}" placeholder="Add email using +" readonly /><span class="company-field-actions">${lookupButton('email', 'email')}<a class="btn-link-icon" href="${esc(pickEmail(p)?.value ? `mailto:${pickEmail(p).value}` : `https://www.google.com/search?q=${encodeURIComponent([p.business, searchLocation(p), 'email'].filter(Boolean).join(' '))}`)}" target="_blank" rel="noopener" aria-label="Email or search">↗</a><label class="contact-check"><input type="checkbox" data-ocheck="email" data-pid="${esc(p.id)}" ${channelChecked(p, 'email') ? 'checked' : ''} aria-label="Mark email contacted" /> Contacted</label>${extrasToggle('email', 'extra emails', (p.altEmails || []).length)}</span></div>
         ${extrasPanel('email', altEditor('prospect', p.id, 'email', p.altEmails))}`,
       loc ? field('Venue type', 'venueType', p.venueType || p.categoryId, 'Bar, Sports bar, Arcade…') : '',
       field('Website', 'website', p.website, 'https://…'),
       loc ? '' : '<h4 style="margin-top:12px;">Business information</h4>',
       field('Address', 'address', p.address, 'street, city, state'),
       field('City', 'city', p.city),
+      field('State', 'state', p.state, 'e.g. MO'),
       field('Google Maps', 'mapsUrl', p.mapsUrl, 'https://www.google.com/maps/…'),
       field('LinkedIn', 'linkedinUrl', p.linkedinUrl, 'https://www.linkedin.com/company/…'),
       loc ? '' : field('Industry', 'industry', p.industry || (p.specialties || [])[0] || '', 'e.g. Tattoo, DUI defense'),
-      loc ? `<div><span>Business number</span><b><span class="kv-input-wrap"><input class="inline" value="${esc(p.phone || '')}" placeholder="(602) 555-0100" data-pa="phone" data-pid="${esc(p.id)}" />${p.phone ? rawLink(`tel:${p.phoneE164 || p.phone}`, 'Call business') : ''}</span></b></div>` : '',
+      loc ? `<div><span>Business number</span><b><span class="kv-input-wrap"><input class="inline" value="${esc(p.phone || '')}" placeholder="(602) 555-0100" data-pa="phone" data-pid="${esc(p.id)}" />${lookupButton('phone', 'phone')}${p.phone ? rawLink(`tel:${p.phoneE164 || p.phone}`, 'Call business') : ''}</span></b></div><div><span>Email</span><b>${esc(pickEmail(p)?.value || 'None saved')} ${lookupButton('email', 'email')}</b></div>` : '',
       loc ? field('Wall space', 'wallSpace', p.wallSpace, 'e.g. 3 ft by the entrance') : '',
       loc ? field('21+ venue', 'age21', p.age21, 'Yes / No / all ages') : '',
       loc ? field('Machine size', 'machineSize', p.machineSize, 'Medium claw / SlimWall') : '',
@@ -1560,14 +1638,14 @@
       p.rating ? `<div><span>Google rating</span><b>${p.rating}★${p.reviews ? ` · ${fmtN(p.reviews)} reviews` : ''}</b></div>` : '',
     ].filter(Boolean).join('');
     const SOCIALS = ['Instagram', 'Facebook', 'TikTok', 'X / Twitter', 'YouTube', 'Yelp', 'Other'];
-    const socialQuick = loc ? '' : `<div class="company-fields">${['instagram', 'facebook', 'tiktok'].map(ch => {
+    const socialQuick = `<div class="company-fields">${['instagram', 'facebook', 'tiktok'].map(ch => {
       const url = socialProfile(p, ch);
       const search = socialSearchUrl(p, ch);
-      return `<div class="company-field"><a class="field-link" href="${esc(search)}" target="_blank" rel="noopener">${icon('users')} ${esc(CHANNEL_LABEL[ch])}</a><input class="inline" value="${esc(url || '')}" placeholder="Add profile using +" readonly /><span class="company-field-actions"><a class="btn-link-icon" href="${esc(url || search)}" target="_blank" rel="noopener" aria-label="Open or search ${esc(CHANNEL_LABEL[ch])}">↗</a><label class="contact-check"><input type="checkbox" data-ocheck="${ch}" data-pid="${esc(p.id)}" ${channelChecked(p, ch) ? 'checked' : ''} aria-label="Mark ${esc(CHANNEL_LABEL[ch])} contacted" /> Contacted</label></span></div>`;
+      return `<div class="company-field"><a class="field-link" href="${esc(search)}" target="_blank" rel="noopener">${icon('users')} ${esc(CHANNEL_LABEL[ch])}</a><input class="inline" value="${esc(url || '')}" placeholder="Add profile using +" readonly /><span class="company-field-actions">${lookupButton(ch, CHANNEL_LABEL[ch])}<a class="btn-link-icon" href="${esc(url || search)}" target="_blank" rel="noopener" aria-label="Open or search ${esc(CHANNEL_LABEL[ch])}">↗</a><label class="contact-check"><input type="checkbox" data-ocheck="${ch}" data-pid="${esc(p.id)}" ${channelChecked(p, ch) ? 'checked' : ''} aria-label="Mark ${esc(CHANNEL_LABEL[ch])} contacted" /> Contacted</label></span></div>`;
     }).join('')}</div>`;
     const socialEditor = `${(p.socials || []).map((sc, i) => `<div class="kv-input-wrap social-row"><span class="t" style="min-width:78px;">${esc(sc.platform)}</span><input class="inline" value="${esc(sc.url)}" readonly />${linkBtn(sc.url, `Open ${sc.platform}`)}<button class="btn btn-sm btn-danger" data-pa="social-del" data-pid="${esc(p.id)}" data-idx="${i}" title="Remove">×</button></div>`).join('')}
       <div class="social-add"><select class="inline" aria-label="Social media platform">${SOCIALS.map((n) => `<option>${n}</option>`).join('')}</select><input class="inline" aria-label="Social media handle or profile link" placeholder="@handle or profile link" /><button class="btn btn-sm" data-pa="social-add" data-pid="${esc(p.id)}">Add</button></div>`;
-    const socialsHtml = loc ? `<h4 style="margin-top:12px;">Social media</h4>${socialEditor}`
+    const socialsHtml = loc ? `<h4 style="margin-top:12px;">Social media</h4>${socialQuick}${socialEditor}`
       : `<div class="contact-section-head"><h4>Social media</h4>${extrasToggle('social', 'social media profiles', (p.socials || []).length)}</div>${socialQuick}${extrasPanel('social', socialEditor)}`;
     const cLink = (href, title) => (href ? `<a class="btn-link-icon" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(title)}">↗</a>` : '');
     const contacts = (p.contacts || []).map((ct, i) => `<div class="contact-card">
@@ -1637,7 +1715,7 @@
       <strong>${nearest ? `${esc(nearest.machine.name)} · ${Math.round(nearest.miles * 10) / 10} mi` : 'Distance unavailable'}</strong>
       <p>${nearest ? 'Straight-line distance, not a driving route. Lead assignment is unchanged.' : 'Add coordinates for this advertiser and at least one machine.'}</p>
       ${missingMachines ? `<p>${missingMachines} machine${missingMachines === 1 ? ' is' : 's are'} missing coordinates, so the closest overall may differ.</p>` : ''}
-      ${directions ? `${directions.nearest ? '' : `<p>Nearest machine unknown. Directions use the assigned machine: ${esc(directions.machine.name)}. Check the machine selection before opening the route.</p>`}<a href="${esc(directions.url)}" target="_blank" rel="noopener">Open directions in Google Maps ↗</a>` : '<p>Select a machine and add a business address or name to open directions.</p>'}
+      ${directions ? `${directions.nearest ? '' : `<p>Nearest machine unknown. Directions use ${esc(directions.machine.name)} (${directions.reason ? esc(directions.reason) : 'assigned machine'}); check the route before using it.</p>`}${directions.approximate ? '<p>Approximate address: Google Maps uses saved coordinates or searches the business name and location instead of the unverified street address.</p>' : ''}<a href="${esc(directions.url)}" target="_blank" rel="noopener">Open directions in Google Maps ↗</a>` : '<p>Could not safely select a machine. Check the advertiser’s state and select a nearby machine or add coordinates.</p>'}
       <details style="margin-top:8px;"><summary>Set advertiser coordinates</summary>
         <form class="coordinate-form" data-prospect-location="${esc(p.id)}">
           <label>Latitude<input class="inline" name="lat" type="number" step="any" min="-90" max="90" value="${esc(p.lat ?? '')}" /></label>
@@ -1814,11 +1892,11 @@
   // =====================================================================
   let importType = 'advertiser', importParsed = null;
   const VENUE_TYPES = ['Bar / Pub', 'Sports Bar & Grill', 'Arcade / Family Fun', 'Brewery / Taproom', 'Bowling Alley / Billiards', 'Restaurant / Diner', 'Nightclub / Lounge', 'Hotel / Resort Lounge', 'Laundromat', 'Barber / Salon', 'Other Venue'];
-  const IMPORT_LABELS = { '': '— skip —', business: 'Business name', phone: 'Phone', website: 'Website', email: 'Email', address: 'Address', city: 'City', contactName: 'Owner / contact name', contactTitle: 'Contact title', linkedinUrl: 'Contact LinkedIn', companyLinkedin: 'Company LinkedIn', lat: 'Latitude', lng: 'Longitude', rating: 'Google rating', reviews: 'Review count', category: 'Category / type', venueType: 'Venue type', notes: 'Notes', logoUrl: 'Logo URL', mapsUrl: 'Google Maps URL' };
+  const IMPORT_LABELS = { '': '— skip —', business: 'Business name', phone: 'Phone', website: 'Website', email: 'Email', address: 'Address', city: 'City', state: 'State', contactName: 'Owner / contact name', contactTitle: 'Contact title', linkedinUrl: 'Contact LinkedIn', companyLinkedin: 'Company LinkedIn', lat: 'Latitude', lng: 'Longitude', rating: 'Google rating', reviews: 'Review count', category: 'Category / type', venueType: 'Venue type', notes: 'Notes', logoUrl: 'Logo URL', mapsUrl: 'Google Maps URL' };
   const IMPORT_GUESS = [
     [/^(business|company|firm|name|title|place|business ?name|company ?name)$/i, 'business'], [/^(phone|tel|telephone|phone ?number|mobile|number|phone ?\(?\d*\)?|find ?phone.*|.*phone ?number.*)$/i, 'phone'],
     [/^(website|web|site|url|domain|homepage|website ?url)$/i, 'website'], [/^(e-?mail|email ?address)$|\b(work |find |finder |personal )?e-?mails?\b(?!.*(valid|verif|status))/i, 'email'], [/^(address|street|full ?address|location|formatted ?address)$/i, 'address'],
-    [/^(city|town|locality)$/i, 'city'], [/^(owner|contact|contact ?name|person|decision ?maker|owner ?name|first ?name|full ?name)$/i, 'contactName'], [/^(contact ?title|job ?title|role|position)$/i, 'contactTitle'],
+    [/^(city|town|locality)$/i, 'city'], [/^(state|province|region)$/i, 'state'], [/^(owner|contact|contact ?name|person|decision ?maker|owner ?name|first ?name|full ?name)$/i, 'contactName'], [/^(contact ?title|job ?title|role|position)$/i, 'contactTitle'],
     [/^(venue|venue ?type|place ?type|establishment|venue_type)$/i, 'venueType'],
     [/^(linkedin|contact ?linkedin|linkedin ?url|profile)$/i, 'linkedinUrl'], [/^(company ?linkedin|linkedin ?company)$/i, 'companyLinkedin'], [/^(lat|latitude)$/i, 'lat'], [/^(lng|lon|long|longitude)$/i, 'lng'],
     [/^(rating|stars|google ?rating|score|average ?rating)$/i, 'rating'], [/^(reviews?|reviews? ?count|ratings|user ?ratings ?total|num(ber)? ?(of )?reviews|review ?total|total ?reviews)$/i, 'reviews'], [/^(category|type|categories|main ?category|industry|query)$/i, 'category'],
@@ -1828,7 +1906,7 @@
     const center = machine.address || ([machine.lat, machine.lng].every(Number.isFinite) ? `${machine.lat}, ${machine.lng}` : '');
     if (!center) throw new Error('Add an address or coordinates to this machine before creating a prompt.');
     const names = existing.map((p) => [p.business, p.address || [p.city, p.state].filter(Boolean).join(', ')].filter(Boolean).join(' — ')).filter(Boolean);
-    return `Use web search to find up to ${count} real, currently operating ${category} within ${radius} miles of ${machine.name}, ${center}. Use straight-line distance when possible; if unsure whether a business is within the radius, say so in Notes. Do not invent businesses, contact details, locations, ratings, or sources. If fewer can be verified, return fewer.\n\nExclude the existing businesses listed below, taking location into account for different branches. Avoid duplicates in your results. If you cannot process the entire exclusion list, say so instead of claiming you checked it.\n\nReturn a downloadable CSV if possible; otherwise output only CSV text that can be copied into a file. Use this exact header:\nName,Phone,Website,Address,City,Email,Category,Latitude,Longitude,Rating,Reviews,Maps URL,Notes\n\nQuote CSV fields containing commas, quotes, or line breaks. Include only publicly available information you can verify; leave unknown fields blank. Include source URLs and any uncertainty in Notes. Do not guess email addresses or coordinates.\n\nExisting businesses (${names.length}):\n${names.length ? names.map((name) => `- ${name}`).join('\n') : '(none)'}`;
+    return `Use web search to find up to ${count} real, currently operating ${category} within ${radius} miles of ${machine.name}, ${center}. Use straight-line distance when possible; if unsure whether a business is within the radius, say so in Notes. Do not invent businesses, contact details, locations, ratings, or sources. If fewer can be verified, return fewer.\n\nExclude the existing businesses listed below, taking location into account for different branches. Avoid duplicates in your results. If you cannot process the entire exclusion list, say so instead of claiming you checked it.\n\nReturn a downloadable CSV if possible; otherwise output only CSV text that can be copied into a file. Use this exact header:\nName,Phone,Website,Address,City,State,Email,Category,Latitude,Longitude,Rating,Reviews,Maps URL,Notes\n\nQuote CSV fields containing commas, quotes, or line breaks. Include only publicly available information you can verify; leave unknown fields blank. Include source URLs and any uncertainty in Notes. Do not guess email addresses or coordinates.\n\nExisting businesses (${names.length}):\n${names.length ? names.map((name) => `- ${name}`).join('\n') : '(none)'}`;
   }
   function populateLeadPromptMachines() {
     const select = $('#leadPromptMachine');
@@ -2231,6 +2309,35 @@
       if (pa === 'toggle' && e.target.closest('button, label')) return;
       const id = t.dataset.pid; const p = prospects.find((x) => x.id === id);
       if (!p) return;
+      if (pa === 'website-lookup') {
+        const kind = t.dataset.kind;
+        if (!p.website) { toast('Add the business website first, or use the Search button.'); return; }
+        t.disabled = true; t.textContent = 'Finding…';
+        try {
+          const { results, warning } = await api(`/api/prospects/${encodeURIComponent(id)}/website-lookup`, { method: 'POST', body: JSON.stringify({ field: kind }) });
+          if (!results.length) { toast(`${warning ? `${warning} ` : ''}No result found; use Search.`); return; }
+          const value = await reviewWebsiteResult(p, kind, results, warning);
+          if (value === null) return;
+          const current = prospects.find((item) => item.id === id);
+          if (!current) { toast('Lead no longer available.'); return; }
+          let update;
+          if (kind === 'email') {
+            if (allEmails(current).some((item) => item.value.toLowerCase() === value.toLowerCase())) { toast('Email is already saved.'); return; }
+            if ((current.altEmails || []).length >= 12) { toast('The extra email list is full.'); return; }
+            update = { altEmails: [...(current.altEmails || []), { value, label: 'website' }] };
+          } else if (['instagram', 'facebook', 'tiktok'].includes(kind)) {
+            const platform = SOCIAL_CH[kind];
+            if (socialProfile(current, kind) !== socialProfile(p, kind)) { toast(`The saved ${platform} profile changed; look it up again.`); return; }
+            update = { socials: [...(current.socials || []).filter((item) => item.platform !== platform), { platform, url: value }] };
+          } else {
+            const key = kind === 'linkedin' ? 'linkedinUrl' : kind;
+            if (current[key] !== p[key]) { toast(`The saved ${kind} changed; look it up again before replacing it.`); return; }
+            update = { [key]: value };
+          }
+          await patchProspect(id, update, 'Website result saved'); renderLeads();
+        } finally { t.disabled = false; t.textContent = 'Find'; }
+        return;
+      }
       if (pa === 'sort-reviewed') { await patchProspect(id, { autoSortReviewed: true }, 'Review confirmed'); renderLeads(); return; }
       if (pa === 'toggle') { openProspectId = openProspectId === id ? null : id; draftTab = outreachOrder(p)[0]; renderLeads(); return; }
       if (pa === 'contact-extra-toggle') {

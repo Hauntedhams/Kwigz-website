@@ -7,9 +7,77 @@ const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const vm = require('node:vm');
+const { extractResults, isPublicAddress, lookupWebsite, pinnedLookup } = require('./website-lookup');
 
 const password = 'integration-test-password-only-123456';
 const serverFile = path.join(__dirname, 'leads-server.js');
+
+test('website lookup extracts published contact candidates without inventing addresses', () => {
+  const html = `<html><body>
+    <a href="mailto:hello%40example.com?subject=Hi">Email</a> Contact other@example.com
+    <a href="tel:+15735550101">Call</a>
+    <a href="https://www.instagram.com/localshop/?utm_source=site">Instagram</a>
+    <a href="https://www.facebook.com/sharer/sharer.php">Share</a>
+    <a href="https://www.linkedin.com/company/localshop/">LinkedIn</a>
+    <script>const ignored = 'fake@example.com';</script>
+    <script type="application/ld+json">{"@type":"LocalBusiness","address":{"@type":"PostalAddress","streetAddress":"1 Main St","addressLocality":"Poplar Bluff","addressRegion":"MO","postalCode":"63901"}}</script>
+  </body></html>`;
+  assert.deepEqual(extractResults(html, 'email'), ['hello@example.com', 'other@example.com']);
+  assert.deepEqual(extractResults(html, 'phone'), ['(573) 555-0101']);
+  assert.deepEqual(extractResults(html, 'address'), ['1 Main St, Poplar Bluff, MO, 63901']);
+  assert.deepEqual(extractResults(html, 'city'), ['Poplar Bluff']);
+  assert.deepEqual(extractResults(html, 'state'), ['MO']);
+  assert.deepEqual(extractResults(html, 'instagram'), ['https://www.instagram.com/localshop/']);
+  assert.deepEqual(extractResults(html, 'facebook'), []);
+  assert.deepEqual(extractResults(html, 'linkedin'), ['https://www.linkedin.com/company/localshop/']);
+  assert.deepEqual(extractResults('<p>Visit us at 1 Main St</p>', 'address'), []);
+});
+
+test('website lookup rejects private addresses and reports missing or unsupported inputs', async () => {
+  for (const address of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.64.0.1', '::1', '::ffff:127.0.0.1']) assert.equal(isPublicAddress(address), false, address);
+  assert.equal(isPublicAddress('8.8.8.8'), true);
+  const lookup = pinnedLookup('8.8.8.8', 4);
+  lookup('example.test', { all: true }, (error, addresses) => { assert.equal(error, null); assert.deepEqual(addresses, [{ address: '8.8.8.8', family: 4 }]); });
+  lookup('example.test', {}, (error, address, family) => { assert.equal(error, null); assert.equal(address, '8.8.8.8'); assert.equal(family, 4); });
+  await assert.rejects(lookupWebsite('', 'email'), /Add the business website/);
+  await assert.rejects(lookupWebsite('https://example.com', 'website'), /Unsupported lookup field/);
+  await assert.rejects(lookupWebsite('http://127.0.0.1', 'email'), /public address/);
+});
+
+test('website lookup gathers distinct results and identifies their source without hiding partial failures', async () => {
+  const seen = [];
+  const result = await lookupWebsite('https://shop.example', 'email', { loadPage: async (url, host) => {
+    seen.push([url.pathname, host]);
+    if (url.pathname === '/contact-us') throw new Error('HTTP 404');
+    return { html: `<a href="mailto:${url.pathname === '/' ? 'info' : 'sales'}@shop.example">Email</a>`, source: url.href };
+  } });
+  assert.deepEqual(seen, [['/', 'shop.example'], ['/contact', 'shop.example'], ['/contact-us', 'shop.example']]);
+  assert.deepEqual(result.results, [
+    { value: 'info@shop.example', source: 'https://shop.example/' },
+    { value: 'sales@shop.example', source: 'https://shop.example/contact' },
+  ]);
+  assert.match(result.warning, /Some website pages/);
+});
+
+test('website lookup endpoint requires authentication and does not change the lead', async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'kwigz-website-lookup-'));
+  let instance;
+  try {
+    const prospect = { id: 'test-lookup', business: 'Test Lead', city: 'Phoenix', website: '', categoryId: 'tattoo', machineId: 'chopper-johns-phoenix', contacts: [], outreach: [], status: 'new', createdAt: '2026-01-01' };
+    writeFileSync(path.join(dataDir, 'prospects.json'), JSON.stringify([prospect]));
+    instance = await start(dataDir);
+    const url = `${instance.base}/api/prospects/test-lookup/website-lookup`;
+    const request = (headers) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ field: 'email' }) });
+    assert.equal((await request({})).status, 401);
+    const response = await request({ Authorization: `Bearer ${password}` });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /Add the business website/);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(dataDir, 'prospects.json'), 'utf8')), [prospect]);
+  } finally {
+    if (instance) await stop(instance.child);
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
 
 test('mobile admin uses an icon for the leaderboard and readable form control sizes', () => {
   const html = readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
@@ -121,6 +189,7 @@ test('advertiser company fields prioritize contacts and keep extra editors expan
     p: { id: 'lead', business: 'Test', contacts: [], outreach: [], altPhones: [{ value: '555', label: '' }], altEmails: [], socials: [] },
     loc: false, contactExtrasOpen: new Set(), esc: (v) => String(v ?? ''), icon: () => '',
     channelChecked: () => false, pickEmail: () => null, socialProfile: () => '', socialSearchUrl: () => 'https://example.com',
+    searchLocation: () => 'Phoenix, AZ', approximateAddress: () => false,
     CHANNEL_LABEL: { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' },
     altEditor: (owner, id, kind) => `<editor kind="${kind}">`, linkBtn: () => '',
   };
@@ -281,8 +350,8 @@ test('nearest machine compares unrounded straight-line distances and ignores mis
   assert.equal(context.closestMachine({ lat: null, lng: null }, machines), null);
   assert.equal(context.closestMachine({ lat: 36.75, lng: -90.39 }, [machines[2]]), null);
   const locations = [
-    { id: 'missouri', name: 'Missouri machine', address: 'Missouri address', lat: 36.9, lng: -90.3 },
-    { id: 'phoenix', name: 'Phoenix machine', address: 'Phoenix address', lat: 33.495, lng: -112.0285 },
+    { id: 'missouri', name: 'Missouri machine', city: 'Wappapello, MO', address: 'Missouri address', lat: 36.9, lng: -90.3 },
+    { id: 'phoenix', name: 'Phoenix machine', city: 'Phoenix, AZ', address: 'Phoenix address', lat: 33.495, lng: -112.0285 },
   ];
   const lead = { business: 'Phoenix Business', city: 'Phoenix', state: 'AZ', machineId: 'missouri', lat: 33.49, lng: -112.02 };
   const nearest = context.closestMachine(lead, locations);
@@ -292,11 +361,48 @@ test('nearest machine compares unrounded straight-line distances and ignores mis
   assert.equal(new URL(route.url).searchParams.get('origin'), '33.49,-112.02');
   assert.equal(new URL(route.url).searchParams.get('destination'), 'Phoenix address');
   const fallback = context.machineDirections({ ...lead, lat: null, lng: null }, locations, null);
-  assert.equal(fallback.machine.id, 'missouri');
+  assert.equal(fallback.machine.id, 'phoenix');
   assert.equal(fallback.nearest, false);
+  assert.equal(fallback.reason, 'same city and state');
   assert.equal(new URL(fallback.url).searchParams.get('origin'), 'Phoenix Business, Phoenix, AZ');
-  assert.equal(new URL(fallback.url).searchParams.get('destination'), 'Missouri address');
-  assert.equal(context.machineDirections({ ...lead, machineId: 'unknown' }, locations, null), null);
+  assert.equal(new URL(fallback.url).searchParams.get('destination'), 'Phoenix address');
+  assert.equal(context.machineDirections({ ...lead, machineId: 'unknown', city: '', state: '' }, locations, null), null);
+});
+
+test('location searches and unlocated directions use the lead location, not a conflicting assignment', () => {
+  const html = readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+  const start = html.indexOf('  function closestMachine(');
+  const end = html.indexOf('  function prospectDetail(', start);
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(html.slice(start, end), context);
+  const machines = [
+    { id: 'az', name: 'Phoenix machine', city: 'Phoenix, AZ', address: '1 Main St, Phoenix, AZ 85001' },
+    { id: 'mo', name: 'Missouri machine', city: 'Wappapello, MO', address: '2 Main St, Wappapello, MO 63966' },
+  ];
+  const lead = { business: 'Local Business', city: 'Phoenix', state: 'AZ', address: '~3097 S Westwood Blvd area, Poplar Bluff, MO', machineId: 'az' };
+  assert.equal(context.searchLocation(lead), 'Poplar Bluff, MO');
+  let route = context.machineDirections(lead, machines, null);
+  assert.equal(route.machine.id, 'mo');
+  assert.equal(route.reason, 'only machine in the same state');
+  assert.equal(route.approximate, true);
+  assert.equal(new URL(route.url).searchParams.get('origin'), 'Local Business, Poplar Bluff, MO');
+  assert.equal(context.machineDirections(lead, [machines[0]], null), null);
+  const sameCity = { id: 'poplar', name: 'Poplar machine', city: 'Poplar Bluff, Missouri', address: '3 Main St, Poplar Bluff, MO' };
+  route = context.machineDirections(lead, [...machines, sameCity], null);
+  assert.equal(route.machine.id, 'poplar');
+  assert.equal(route.reason, 'same city and state');
+  const ambiguous = { ...sameCity, id: 'poplar2' };
+  assert.equal(context.machineDirections(lead, [...machines, sameCity, ambiguous], null), null);
+  const sameStateAssigned = context.machineDirections({ ...lead, machineId: 'mo' }, [...machines, sameCity, ambiguous], null);
+  assert.equal(sameStateAssigned.machine.id, 'mo');
+  assert.equal(sameStateAssigned.reason, '');
+  const noState = context.machineDirections({ business: 'Unknown', city: 'Unknown', machineId: 'az' }, machines, null);
+  assert.equal(noState.machine.id, 'az');
+  assert.equal(noState.reason, '');
+  assert.equal(context.searchLocation({ city: 'Phoenix, Arizona' }), 'Phoenix, AZ');
+  route = context.machineDirections({ business: 'Local', address: '123 Main St', city: 'Phoenix', state: 'AZ' }, machines, null);
+  assert.equal(new URL(route.url).searchParams.get('origin'), '123 Main St, Phoenix, AZ');
 });
 
 test('machine and advertiser coordinates persist, validate, and update assigned distances', async () => {
@@ -928,7 +1034,7 @@ test('lead search prompt includes criteria and existing businesses without conta
   assert.match(prompt, /Existing Shop — Phoenix, AZ/);
   assert.match(prompt, /Second Branch — 2 Main St/);
   assert.doesNotMatch(prompt, /private@example\.test/);
-  assert.match(prompt, /Name,Phone,Website,Address,City,Email,Category,Latitude,Longitude,Rating,Reviews,Maps URL,Notes/);
+  assert.match(prompt, /Name,Phone,Website,Address,City,State,Email,Category,Latitude,Longitude,Rating,Reviews,Maps URL,Notes/);
   assert.throws(() => context.buildLeadSearchPrompt({ machine: { name: 'No address' }, category: 'shops', radius: 10, count: 1, existing: [] }), /address or coordinates/);
 });
 
@@ -941,7 +1047,7 @@ test('auto-sorted imports do not use manual category or machine fallbacks', asyn
     const response = await fetch(`${instance.base}/api/prospecting/imports`, { method: 'POST', headers: auth, body: JSON.stringify({
       targetType: 'advertiser', autoSort: true, categoryId: 'dui', machineId: 'cousins-wappapello', findPhones: false,
       rows: [
-        { business: 'Phoenix Tattoo', city: 'Phoenix', lat: '33.49', lng: '-112.02' },
+        { business: 'Phoenix Tattoo', city: 'Phoenix', state: 'AZ', lat: '33.49', lng: '-112.02' },
         { business: 'Mystery Company' },
         { business: 'Unknown Tattoo', city: 'Unknown City' },
         { business: 'Sunset Tavern', city: 'Phoenix' },
@@ -951,9 +1057,11 @@ test('auto-sorted imports do not use manual category or machine fallbacks', asyn
     assert.equal(response.status, 200, JSON.stringify(data));
     const byName = (name) => data.prospects.find((p) => p.business === name);
     assert.equal(byName('Phoenix Tattoo').categoryId, 'tattoo');
+    assert.equal(byName('Phoenix Tattoo').state, 'AZ');
     assert.equal(byName('Phoenix Tattoo').machineId, 'chopper-johns-phoenix');
     assert.deepEqual(byName('Phoenix Tattoo').autoSortReview, []);
     assert.equal(byName('Mystery Company').categoryId, 'other');
+    assert.equal(byName('Mystery Company').city, '');
     assert.equal(byName('Mystery Company').machineId, '');
     assert.deepEqual(byName('Mystery Company').autoSortReview, ['type and category', 'machine']);
     assert.equal(byName('Unknown Tattoo').categoryId, 'tattoo');
@@ -965,6 +1073,23 @@ test('auto-sorted imports do not use manual category or machine fallbacks', asyn
     const review = await fetch(`${instance.base}/api/prospects/${byName('Mystery Company').id}`, { method: 'PATCH', headers: auth, body: JSON.stringify({ autoSortReviewed: true, machineId: 'chopper-johns-phoenix' }) });
     assert.equal(review.status, 200);
     assert.deepEqual((await review.json()).prospect.autoSortReview, []);
+    const updated = await fetch(`${instance.base}/api/prospects/${byName('Phoenix Tattoo').id}`, { method: 'PATCH', headers: auth, body: JSON.stringify({ state: 'Arizona', reviewedFields: { state: true } }) });
+    assert.equal(updated.status, 200);
+    const updatedLead = (await updated.json()).prospect;
+    assert.equal(updatedLead.state, 'Arizona');
+    assert.equal(updatedLead.lat, null);
+    assert.equal(updatedLead.lng, null);
+    assert.equal(updatedLead.reviewedFields.state, true);
+    const saved = await (await fetch(`${instance.base}/api/prospects`, { headers: auth })).json();
+    assert.equal(saved.prospects.find((p) => p.id === updatedLead.id).state, 'Arizona');
+    const importRows = async (rows) => (await fetch(`${instance.base}/api/prospecting/imports`, {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({ categoryId: 'tattoo', machineId: 'chopper-johns-phoenix', findPhones: false, rows }),
+    })).json();
+    const manual = await importRows([{ business: 'Location Not Provided' }]);
+    assert.equal(manual.prospects[0].city, '');
+    const merged = await importRows([{ business: 'Location Not Provided', state: 'MO' }]);
+    assert.equal(merged.merged[0].state, 'MO');
   } finally {
     if (instance) await stop(instance.child);
     rmSync(dataDir, { recursive: true, force: true });

@@ -7,7 +7,7 @@ services:
     runtime: node
     plan: starter          # persistent disks require a paid instance (Starter is the cheapest)
     region: oregon
-    buildCommand: npm run check
+    buildCommand: npm ci && npm run check
     startCommand: node server/leads-server.js
     healthCheckPath: /healthz
     autoDeploy: true

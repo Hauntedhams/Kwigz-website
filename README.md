@@ -1,11 +1,12 @@
 # KWIGZ Website
 
-Static marketing site for KWIGZ nicotine vending partnerships, plus a tiny
-zero-dependency Node server that captures leads and powers the admin dashboard.
+Static marketing site for KWIGZ nicotine vending partnerships, plus a Node
+server that captures leads and powers the admin dashboard.
 
 ## Run locally
 
 ```bash
+npm ci
 ADMIN_PASSWORD=yourpassword node server/leads-server.js
 # or: copy .env.example → .env, fill it in, then `npm run dev` (loads .env)
 # site:   http://localhost:8000
@@ -123,8 +124,23 @@ Password-protected, single-page, no build step. Three pages:
   coordinates are excluded and a warning is shown, so the closest overall may
   differ. The directions link opens Google Maps for the closest located machine;
   driving distance can differ. If the nearest machine cannot be calculated, the
-  link instead uses the assigned machine and identifies it explicitly; check the
-  selection before opening the route. See *Leads page · filters* below.
+  link prefers a unique machine in the same city and state, then a unique
+  machine in the same state. These are location matches, not a measured nearest
+  machine; otherwise it identifies the assigned machine and warns you to check
+  it. A known state conflict blocks an incorrect assigned-machine route.
+  Business searches use the city and state in the address or lead fields;
+  approximate street addresses use the business name and location in Maps.
+  Enter or correct the lead's state under Company, or import a State column.
+  Coordinates are still needed to determine which town or machine is actually
+  closest. See *Leads page · filters* below.
+  The **Find** buttons next to contact fields check the lead's saved business
+  website for published email, phone, structured address and social profile
+  information. Review the value and source before saving; existing values are
+  not replaced without confirmation. Address results may belong to another
+  branch. The adjacent **Search** button opens a Google search when a website
+  is missing or yields no result. Website and Maps links themselves are found
+  through search, not inferred. No email addresses are guessed, and some sites
+  block automated access or do not publish their contact information.
 - **Import** — a step-by-step import page: what the list is (advertisers or
   machine locations), category + machine, file or paste, column check, import.
   Past imports are listed underneath. See *Import a list* below.
