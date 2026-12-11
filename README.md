@@ -115,24 +115,18 @@ Password-protected, single-page, no build step. Three pages:
   On mobile, advertiser details start with company information, distance,
   personalized ad previews and script, followed by horizontally scrolling
   outcome and outreach checklists.
-  The distance card finds the closest machine by straight-line distance using
-  saved coordinates, without changing the lead's assigned machine. Select a
-  machine on the Machines page and use **Set machine address & coordinates**;
-  enter the advertiser coordinates in its distance card. In Google Maps,
-  right-click the location to copy its latitude and longitude. Both coordinates
-  are required; changing an address clears its old coordinates. Machines without
-  coordinates are excluded and a warning is shown, so the closest overall may
-  differ. The directions link opens Google Maps for the closest located machine;
-  driving distance can differ. If the nearest machine cannot be calculated, the
-  link prefers a unique machine in the same city and state, then a unique
-  machine in the same state. These are location matches, not a measured nearest
-  machine; otherwise it identifies the assigned machine and warns you to check
-  it. A known state conflict blocks an incorrect assigned-machine route.
+   The directions card lists every machine without changing the lead's assigned
+   machine. Choose a machine to open its route in Google Maps. When the lead and
+   machines have saved coordinates, known straight-line distances are listed
+   nearest first; machines without a known distance appear afterward. Driving
+   distances can differ, and addresses alone are not converted to coordinates.
+   Without distances, the initial selection uses a unique city or state match, or
+   the assigned machine when it does not conflict with the lead's state.
   Business searches use the city and state in the address or lead fields;
   approximate street addresses use the business name and location in Maps.
   Enter or correct the lead's state under Company, or import a State column.
-  Coordinates are still needed to determine which town or machine is actually
-  closest. See *Leads page · filters* below.
+   Coordinates are still needed to determine which town or machine is actually
+   closest. See *Leads page · filters* below.
   The **Find** buttons next to contact fields check the lead's saved business
   website for published email, phone, structured address and social profile
   information. Review the value and source before saving; existing values are

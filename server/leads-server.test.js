@@ -349,6 +349,8 @@ test('nearest machine compares unrounded straight-line distances and ignores mis
   assert.equal(context.closestMachine({ lat: 36.75, lng: -90.39 }, machines).machine.id, 'near');
   assert.equal(context.closestMachine({ lat: null, lng: null }, machines), null);
   assert.equal(context.closestMachine({ lat: 36.75, lng: -90.39 }, [machines[2]]), null);
+  assert.deepEqual(Array.from(context.rankedMachines({ lat: 36.75, lng: -90.39 }, machines), entry => entry.machine.id), ['near', 'far', 'missing']);
+  assert.deepEqual(Array.from(context.rankedMachines({ lat: null, lng: null }, machines), entry => entry.machine.id), ['far', 'near', 'missing']);
   const locations = [
     { id: 'missouri', name: 'Missouri machine', city: 'Wappapello, MO', address: 'Missouri address', lat: 36.9, lng: -90.3 },
     { id: 'phoenix', name: 'Phoenix machine', city: 'Phoenix, AZ', address: 'Phoenix address', lat: 33.495, lng: -112.0285 },
@@ -388,6 +390,9 @@ test('location searches and unlocated directions use the lead location, not a co
   assert.equal(route.approximate, true);
   assert.equal(new URL(route.url).searchParams.get('origin'), 'Local Business, Poplar Bluff, MO');
   assert.equal(context.machineDirections(lead, [machines[0]], null), null);
+  const selectedRoute = context.machineDirections(lead, machines, null, machines[0]);
+  assert.equal(selectedRoute.machine.id, 'az');
+  assert.equal(new URL(selectedRoute.url).searchParams.get('destination'), machines[0].address);
   const sameCity = { id: 'poplar', name: 'Poplar machine', city: 'Poplar Bluff, Missouri', address: '3 Main St, Poplar Bluff, MO' };
   route = context.machineDirections(lead, [...machines, sameCity], null);
   assert.equal(route.machine.id, 'poplar');

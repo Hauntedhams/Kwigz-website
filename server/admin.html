@@ -1509,6 +1509,11 @@
     return closest;
   }
 
+  function rankedMachines(p, machines) {
+    return machines.map((machine, index) => ({ machine, index, miles: closestMachine(p, [machine])?.miles ?? null }))
+      .sort((left, right) => (left.miles ?? Infinity) - (right.miles ?? Infinity) || left.index - right.index);
+  }
+
   const US_STATES = 'AL:Alabama|AK:Alaska|AZ:Arizona|AR:Arkansas|CA:California|CO:Colorado|CT:Connecticut|DE:Delaware|DC:District of Columbia|FL:Florida|GA:Georgia|HI:Hawaii|ID:Idaho|IL:Illinois|IN:Indiana|IA:Iowa|KS:Kansas|KY:Kentucky|LA:Louisiana|ME:Maine|MD:Maryland|MA:Massachusetts|MI:Michigan|MN:Minnesota|MS:Mississippi|MO:Missouri|MT:Montana|NE:Nebraska|NV:Nevada|NH:New Hampshire|NJ:New Jersey|NM:New Mexico|NY:New York|NC:North Carolina|ND:North Dakota|OH:Ohio|OK:Oklahoma|OR:Oregon|PA:Pennsylvania|RI:Rhode Island|SC:South Carolina|SD:South Dakota|TN:Tennessee|TX:Texas|UT:Utah|VT:Vermont|VA:Virginia|WA:Washington|WV:West Virginia|WI:Wisconsin|WY:Wyoming'.split('|').map((s) => s.split(':'));
   function locationParts(p) {
     const address = String(p.address || ''), cityField = String(p.city || '').trim();
@@ -1550,13 +1555,13 @@
     return null;
   }
 
-  function machineDirections(p, machines, nearest) {
+  function machineDirections(p, machines, nearest, selectedMachine = null) {
     const matched = nearest ? null : locationMachine(p, machines);
-    const machine = nearest?.machine || matched?.machine || machines.find((m) => m.id === p.machineId);
+    const machine = selectedMachine || nearest?.machine || matched?.machine || machines.find((m) => m.id === p.machineId);
     if (!machine) return null;
     const location = locationParts(p);
     const machineState = locationParts(machine).state;
-    if (!nearest && !matched && location.state && machineState && location.state !== machineState) return null;
+    if (!selectedMachine && !nearest && !matched && location.state && machineState && location.state !== machineState) return null;
     const approximate = approximateAddress(p.address);
     const address = approximate ? '' : (p.address || '');
     const origin = address ? [address, location.city && !address.toLowerCase().includes(location.city.toLowerCase()) ? location.city : '', location.state && !locationParts({ address }).state ? location.state : ''].filter(Boolean).join(', ')
@@ -1694,8 +1699,8 @@
     const machineSel = `<select class="inline" data-pa="pfield" data-pid="${esc(p.id)}" data-key="machineId">${!p.machineId ? '<option value="" selected disabled>Unassigned — select a machine</option>' : ''}${loc ? '<option value="all">All routes</option>' : ''}${ADS.machines.map((m) => `<option value="${m.id}" ${p.machineId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
     const catSel = loc ? '' : `<select class="inline" data-pa="pfield" data-pid="${esc(p.id)}" data-key="categoryId">${ADS.categories.map((cc) => `<option value="${cc.id}" ${p.categoryId === cc.id ? 'selected' : ''}>${esc(cc.label)}</option>`).join('')}</select>`;
     const nearest = closestMachine(p, ADS.machines);
-    const missingMachines = ADS.machines.filter((m) => ![m.lat, m.lng].every(Number.isFinite)).length;
     const directions = machineDirections(p, ADS.machines, nearest);
+    const directionMachines = rankedMachines(p, ADS.machines);
     const examples = [['tattoo-banner.jpg', 'Tattoo banner'], ['tattoo-machine.jpg', 'Machine example'], ['alcock-law.jpg', 'Criminal defense banner'], ['rideout-law.png', 'Law firm concept'], ['doran-justice.jpg', 'Legal services concept']];
     const outcomeChecks = OUTCOME_LABELS.map(([key, label]) => `<label><input type="checkbox" data-outcome-label="${key}" data-pid="${esc(p.id)}" ${p.outcomeLabels?.[key] ? 'checked' : ''} />${esc(label)}</label>`).join('');
     const top = `<div class="p-top">
@@ -1711,18 +1716,17 @@
     const company = `${review}<h4>${loc ? 'Venue' : 'Company'} <span class="lite">— edit any field, it saves when you click away</span></h4><div class="${loc ? 'kv kv-edit' : 'company-fields'}">${info}</div>${loc ? '' : socialsHtml}`;
     const extras = loc ? `${socialsHtml}<h4 style="margin-top:12px;">Extra phone numbers</h4>${altEditor('prospect', p.id, 'phone', p.altPhones)}<h4 style="margin-top:12px;">Extra emails</h4>${altEditor('prospect', p.id, 'email', p.altEmails)}` : '';
     const notes = `<div class="block"><h4>Notes</h4><textarea class="notes" data-pa="notes" data-pid="${esc(p.id)}" placeholder="${loc ? 'Who you met, floor space, foot traffic, objections…' : 'Call notes, objections, who referred you…'}">${esc(p.notes || '')}</textarea></div>`;
-    const distanceHtml = `<div class="block distance-card"><h4>Nearest machine</h4>
-      <strong>${nearest ? `${esc(nearest.machine.name)} · ${Math.round(nearest.miles * 10) / 10} mi` : 'Distance unavailable'}</strong>
-      <p>${nearest ? 'Straight-line distance, not a driving route. Lead assignment is unchanged.' : 'Add coordinates for this advertiser and at least one machine.'}</p>
-      ${missingMachines ? `<p>${missingMachines} machine${missingMachines === 1 ? ' is' : 's are'} missing coordinates, so the closest overall may differ.</p>` : ''}
-      ${directions ? `${directions.nearest ? '' : `<p>Nearest machine unknown. Directions use ${esc(directions.machine.name)} (${directions.reason ? esc(directions.reason) : 'assigned machine'}); check the route before using it.</p>`}${directions.approximate ? '<p>Approximate address: Google Maps uses saved coordinates or searches the business name and location instead of the unverified street address.</p>' : ''}<a href="${esc(directions.url)}" target="_blank" rel="noopener">Open directions in Google Maps ↗</a>` : '<p>Could not safely select a machine. Check the advertiser’s state and select a nearby machine or add coordinates.</p>'}
-      <details style="margin-top:8px;"><summary>Set advertiser coordinates</summary>
-        <form class="coordinate-form" data-prospect-location="${esc(p.id)}">
-          <label>Latitude<input class="inline" name="lat" type="number" step="any" min="-90" max="90" value="${esc(p.lat ?? '')}" /></label>
-          <label>Longitude<input class="inline" name="lng" type="number" step="any" min="-180" max="180" value="${esc(p.lng ?? '')}" /></label>
-          <button class="btn btn-sm" type="submit">Save coordinates</button>
-          <span class="t" style="flex-basis:100%;">Find the address in Google Maps, then copy its latitude and longitude.</span>
-        </form></details></div>`;
+    const distanceHtml = `<div class="block distance-card"><h4>Directions to a machine</h4>
+      <label>Machine location <select class="inline" data-directions-machine>
+        <option value="" ${directions ? '' : 'selected'}>Select a machine</option>
+        ${directionMachines.map(({ machine, miles }) => {
+          const route = machineDirections(p, ADS.machines, null, machine);
+          return `<option value="${esc(route?.url || '')}" ${directions?.machine.id === machine.id ? 'selected' : ''}>${esc(machine.name)}${machine.city ? ` · ${esc(machine.city)}` : ''}${miles == null ? '' : ` · ${Math.round(miles * 10) / 10} mi`}</option>`;
+        }).join('')}
+      </select></label>
+      <p>${nearest ? 'Known distances are straight-line, not driving distances. Machines without a known distance are listed last.' : 'Distances are unavailable; choose a machine to see the route.'} Lead assignment is unchanged.</p>
+      ${approximateAddress(p.address) ? '<p>Approximate address: Google Maps uses saved coordinates or searches the business name and location instead of the unverified street address.</p>' : ''}
+      <a data-directions-link href="${esc(directions?.url || '')}" target="_blank" rel="noopener" ${directions ? '' : 'hidden'}>Open directions in Google Maps ↗</a></div>`;
     const scriptHtml = `<div class="block"><h4 class="h-flex">Script <select class="inline" data-script-pick data-pid="${esc(p.id)}" style="max-width:190px;"><option value="">Choose a script…</option>${scripts.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}<option value="__manage">＋ Add / manage scripts…</option></select></h4><div class="draft"><textarea data-pa="overall-script" data-pid="${esc(p.id)}" placeholder="Write an outreach script…">${esc(p.overallScript ?? draftFor(p, 'call'))}</textarea><div class="send-row"><span class="hint">Edits save when you click away.</span><button class="btn btn-sm" data-pa="copy" data-pid="${esc(p.id)}" data-what="overall">Copy script</button></div></div></div>`;
     const examplesHtml = `<section class="block lead-examples"><h4>Example advertisements</h4>${mockHtml}<details style="margin-top:12px;"><summary>View example advertisements</summary><div class="lead-example-grid" tabindex="0" role="region" aria-label="Example advertisements, scroll horizontally">${examples.map(([file, label]) => `<div><img src="/ad-examples/${file}" alt="${esc(label)}" loading="lazy" /><a href="/ad-examples/${file}" download>Download ${esc(label)} ↓</a></div>`).join('')}</div></details></section>`;
     const contactsHtml = `<details class="block"><summary>Contacts (${(p.contacts || []).length})</summary><div class="row-actions"><button class="btn btn-sm" data-pa="contact-add" data-pid="${esc(p.id)}">+ Add contact</button></div>${contacts}</details>`;
@@ -2439,6 +2443,13 @@
 
   document.addEventListener('change', async (e) => {
     try {
+      const directionMachine = e.target.closest('select[data-directions-machine]');
+      if (directionMachine) {
+        const link = directionMachine.closest('.distance-card').querySelector('[data-directions-link]');
+        link.href = directionMachine.value;
+        link.hidden = !directionMachine.value;
+        return;
+      }
       const mobileSort = e.target.closest('select[data-m-sort]');
       if (mobileSort) { mShown = 60; setFilter({ sort: mobileSort.value }); return; }
       const outcome = e.target.closest('input[data-outcome-label]');
