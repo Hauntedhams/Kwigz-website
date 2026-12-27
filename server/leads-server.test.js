@@ -279,9 +279,13 @@ test('business revenue scenarios calculate vape payouts and additional drink sal
   vm.createContext(context);
   vm.runInContext(source.slice(start, end), context);
   const slow = context.businessRevenueScenario(0);
-  assert.deepEqual({ sales: slow.sales, payout: slow.payout, drinksMin: slow.drinksMin, drinksMax: slow.drinksMax, revenueMin: slow.revenueMin, revenueMax: slow.revenueMax }, { sales: 60, payout: 360, drinksMin: 120, drinksMax: 180, revenueMin: 840, revenueMax: 1260 });
-  const packed = context.businessRevenueScenario(3);
-  assert.deepEqual({ sales: packed.sales, payout: packed.payout, drinksMin: packed.drinksMin, drinksMax: packed.drinksMax, revenueMin: packed.revenueMin, revenueMax: packed.revenueMax }, { sales: 600, payout: 3600, drinksMin: 1200, drinksMax: 1800, revenueMin: 8400, revenueMax: 12600 });
+  assert.deepEqual({ sales: slow.sales, payout: slow.payout, drinksMin: slow.drinksMin, drinksMax: slow.drinksMax, revenueMin: slow.revenueMin, revenueMax: slow.revenueMax }, { sales: 80 / 6, payout: 80, drinksMin: (80 / 6) * 2, drinksMax: (80 / 6) * 3, revenueMin: (80 / 6) * 2 * 7, revenueMax: (80 / 6) * 3 * 7 });
+  const packed = context.businessRevenueScenario(6);
+  assert.deepEqual({ sales: packed.sales, payout: packed.payout, drinksMin: packed.drinksMin, drinksMax: packed.drinksMax, revenueMin: packed.revenueMin, revenueMax: packed.revenueMax }, { sales: 1200 / 6, payout: 1200, drinksMin: (1200 / 6) * 2, drinksMax: (1200 / 6) * 3, revenueMin: (1200 / 6) * 2 * 7, revenueMax: (1200 / 6) * 3 * 7 });
+  const twentyDollarDrinks = context.businessRevenueScenario(2, 20);
+  assert.equal(twentyDollarDrinks.averageDrinkPrice, 20);
+  assert.equal(twentyDollarDrinks.revenueMin, (200 / 6) * 2 * 20);
+  assert.equal(twentyDollarDrinks.revenueMax, (200 / 6) * 3 * 20);
 });
 
 test('advertiser revenue scenarios use an explicit customer value and conversion assumption', () => {
@@ -702,7 +706,7 @@ test('production API protects private files and persists valid leads and campaig
       body: data === undefined ? undefined : JSON.stringify(data),
     });
     assert.equal((await request('/healthz')).status, 200);
-    for (const file of ['/', '/about.html', '/icons.svg', '/admin', '/IMG_1200.jpeg', '/Purple%20Ad%20Banner%20on%20Vape%20Vending%20Machine.png', '/ad-examples/tattoo-banner.jpg', '/ad-examples/tattoo-machine.jpg', '/ad-examples/alcock-law.jpg', '/ad-examples/rideout-law.png', '/ad-examples/doran-justice.jpg']) assert.equal((await request(file)).status, 200);
+    for (const file of ['/', '/about.html', '/icons.svg', '/admin', '/Pool%20Hall%20Vending%20Machines%20and%20Cue%20Ball.png', '/IMG_1200.jpeg', '/Purple%20Ad%20Banner%20on%20Vape%20Vending%20Machine.png', '/ad-examples/tattoo-banner.jpg', '/ad-examples/tattoo-machine.jpg', '/ad-examples/alcock-law.jpg', '/ad-examples/rideout-law.png', '/ad-examples/doran-justice.jpg']) assert.equal((await request(file)).status, 200);
     for (const file of ['/.git/config', '/.env', '/server/leads-server.js', '/server/data/leads.jsonl', '/package.json']) {
       assert.equal((await request(file)).status, 404, file);
     }

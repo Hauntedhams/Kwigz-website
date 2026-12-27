@@ -1014,6 +1014,7 @@ body.menu-open { overflow: hidden; }
 .path-card:hover { border-color: #dc2626; transform: translateY(-4px); box-shadow: 0 16px 40px rgba(220,38,38,0.1); }
 .path-card:focus-visible { outline: 3px solid #dc2626; outline-offset: 3px; }
 .path-image { display: block; width: 100%; height: 230px; object-fit: cover; object-position: center 48%; -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 62%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 62%, transparent 100%); }
+.path-card-advertiser .path-image { object-position: center 28%; }
 .path-content { position: relative; display: flex; flex: 1; flex-direction: column; gap: 10px; padding: 24px 26px; margin-top: -28px; }
 .path-title { font-size: 1.25rem; font-weight: 800; color: #111; }
 .path-description { color: #666; font-size: 0.93rem; line-height: 1.6; flex: 1; }
@@ -1377,6 +1378,12 @@ body.path-page .qualify-section { padding-top: 110px; min-height: 100vh; }
 .venue-results strong { color: #111; font-size: 1.3rem; line-height: 1.2; margin: 6px 0; overflow-wrap: anywhere; }
 .venue-results small, .venue-assumption { color: #666; font-size: .75rem; line-height: 1.45; }
 .venue-assumption { margin-top: 14px; }
+.venue-price-input { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-top: 1px solid #e5e5e5; margin-top: 20px; padding-top: 16px; }
+.venue-price-input label { color: #555; font-size: .78rem; font-weight: 700; }
+.venue-price-input > div { display: flex; align-items: center; width: 112px; border: 1px solid #d4d4d4; border-radius: 6px; background: #fff; }
+.venue-price-input > div span { padding-left: 10px; color: #555; font-weight: 700; }
+.venue-price-input input { width: 82px; border: 0; background: transparent; padding: 9px 8px 9px 4px; font: inherit; font-weight: 700; }
+.venue-price-input input:focus { outline: 0; }
 @media (max-width: 500px) { .venue-results { grid-template-columns: 1fr; gap: 14px; } .venue-results > div { border-bottom: 1px solid #eee; padding-bottom: 12px; } .venue-results > div:last-child { border-bottom: 0; padding-bottom: 0; } }
 .plan-slider { border: 1px solid #eee; border-radius: 18px; padding: 24px 22px; margin-bottom: 16px; background: #fafafa; }
 .plan-reach { display: grid; justify-items: center; text-align: center; color: #555; font-size: .9rem; font-weight: 600; }

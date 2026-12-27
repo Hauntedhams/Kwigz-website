@@ -80,16 +80,22 @@ function isValidEmail(v) {
 }
 
 const BUSINESS_ACTIVITY_LEVELS = [
-  { label: 'Slow', dailySales: 2 },
-  { label: 'Steady', dailySales: 5 },
-  { label: 'Busy', dailySales: 10 },
-  { label: 'Packed', dailySales: 20 },
+  { label: 'Slow', payout: 80 },
+  { label: 'Light', payout: 140 },
+  { label: 'Steady', payout: 200 },
+  { label: 'Active', payout: 300 },
+  { label: 'Busy', payout: 500 },
+  { label: 'Packed', payout: 800 },
+  { label: 'Full House', payout: 1200 },
 ];
 
-function businessRevenueScenario(index) {
+function businessRevenueScenario(index, drinkPrice = 7) {
   const level = BUSINESS_ACTIVITY_LEVELS[index] || BUSINESS_ACTIVITY_LEVELS[0];
-  const sales = level.dailySales * 30;
-  return { ...level, sales, payout: sales * 6, drinksMin: sales * 2, drinksMax: sales * 3, revenueMin: sales * 2 * 7, revenueMax: sales * 3 * 7 };
+  const price = Number(drinkPrice);
+  const averageDrinkPrice = Number.isFinite(price) && price >= 0 ? price : 7;
+  const sales = level.payout / 6;
+  const dailySales = sales / 30;
+  return { ...level, averageDrinkPrice, sales, dailySales, drinksMin: sales * 2, drinksMax: sales * 3, revenueMin: sales * 2 * averageDrinkPrice, revenueMax: sales * 3 * averageDrinkPrice };
 }
 
 function advertiserRevenueScenario(leads, conversionPercent, customerValue) {
@@ -155,18 +161,21 @@ if (qualifier) {
   });
 
   const venueActivity = document.getElementById('venueActivity');
+  const venueDrinkPrice = document.getElementById('venueDrinkPrice');
   const renderVenueScenario = () => {
-    const scenario = businessRevenueScenario(Number(venueActivity.value));
-    const format = (value) => value.toLocaleString('en-US');
+    const scenario = businessRevenueScenario(Number(venueActivity.value), venueDrinkPrice.value);
+    const format = (value) => value.toLocaleString('en-US', { maximumFractionDigits: 0 });
     document.getElementById('venueActivityLabel').textContent = scenario.label;
     document.getElementById('venueDrinks').textContent = `${format(scenario.drinksMin)}–${format(scenario.drinksMax)}`;
     document.getElementById('venueDrinkRevenue').textContent = `$${format(scenario.revenueMin)}–$${format(scenario.revenueMax)}`;
     document.getElementById('venuePayout').textContent = `$${format(scenario.payout)}`;
-    document.getElementById('venueAssumption').textContent = `Assumes ${scenario.dailySales} vape sales per day (${format(scenario.sales)} per 30-day month), $6 per vape sold, and every buyer staying for 2–3 additional drinks at $7 each.`;
+    const dailySalesLabel = scenario.dailySales.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    document.getElementById('venueAssumption').textContent = `Assumes about ${dailySalesLabel} vape sales per day (${format(scenario.sales)} per 30-day month), $6 per vape sold, and every buyer staying for 2–3 additional drinks at $${scenario.averageDrinkPrice} each.`;
     venueActivity.setAttribute('aria-valuetext', `${scenario.label}: ${scenario.dailySales} example vape sales per day`);
-    venueActivity.style.setProperty('--pct', `${Number(venueActivity.value) / 3 * 100}%`);
+    venueActivity.style.setProperty('--pct', `${Number(venueActivity.value) / 6 * 100}%`);
   };
   venueActivity.addEventListener('input', renderVenueScenario);
+  venueDrinkPrice.addEventListener('input', renderVenueScenario);
   document.getElementById('venueContinue').addEventListener('click', () => showStep('b1'));
   renderVenueScenario();
 
@@ -234,7 +243,8 @@ if (qualifier) {
         answers.category = catById(btn.dataset.cat).label;
         answers.categoryId = btn.dataset.cat;
         renderMachines();
-        setTimeout(() => showStep('a2'), 180);
+        if (ADS.machines.length) renderBudgets(ADS.machines[0]);
+        setTimeout(() => showStep('a3'), 180);
       });
     });
 
@@ -258,8 +268,11 @@ if (qualifier) {
           const m = machineById(card.dataset.machine);
           answers.machine = `${m.name} — ${m.city}`;
           answers.machineId = m.id;
+          card.parentElement.querySelectorAll('.machine-card').forEach(c => c.classList.remove('selected'));
+          card.classList.add('selected');
           renderBudgets(m);
-          setTimeout(() => showStep('a3'), 180);
+          const selected = ADS.budgets.find(b => b.units === answers.units) || ADS.budgets[0];
+          renderSummary(m, selected);
         });
       });
     };
@@ -348,7 +361,71 @@ if (qualifier) {
       btn.addEventListener('click', () => showStep(btn.dataset.go));
     });
 
-    // Step 5: banner upload preview + dimension check
+    // Step 4: details continue to the final machine selection.
+    document.getElementById('adDetailsContinue').addEventListener('click', () => {
+      const form = document.getElementById('advertiserApplyForm');
+      const missing = Array.from(form.querySelectorAll('[required]')).filter(i => !i.value.trim());
+      form.querySelectorAll('.invalid').forEach(i => i.classList.remove('invalid'));
+      if (missing.length) {
+        missing.forEach(i => i.classList.add('invalid'));
+        form.querySelector('.lead-error').textContent = 'Please fill in the required fields.';
+        form.querySelector('.lead-error').hidden = false;
+        missing[0].focus();
+        return;
+      }
+      const email = form.querySelector('input[name="email"]');
+      if (!isValidEmail(email.value.trim())) {
+        email.classList.add('invalid');
+        form.querySelector('.lead-error').textContent = 'Please enter a valid email address.';
+        form.querySelector('.lead-error').hidden = false;
+        email.focus();
+        return;
+      }
+      form.querySelector('.lead-error').hidden = true;
+      showStep('a6');
+    });
+
+    // Step 5: submit from the selected machine.
+    document.getElementById('advertiserFinalSubmit').addEventListener('click', async () => {
+      const errorEl = document.getElementById('advertiserFinalError');
+      const submitBtn = document.getElementById('advertiserFinalSubmit');
+      if (!answers.machineId) {
+        errorEl.textContent = 'Please select a machine first.';
+        errorEl.hidden = false;
+        return;
+      }
+      const form = document.getElementById('advertiserApplyForm');
+      const fields = Array.from(new FormData(form).entries())
+        .filter(([key, value]) => key !== 'email' && !(value instanceof File) && String(value).trim());
+      const bannerFile = form.querySelector('input[type="file"]')?.files?.[0];
+      const email = form.querySelector('input[name="email"]').value.trim();
+      const payload = {
+        type: form.dataset.type,
+        email,
+        ...Object.fromEntries(fields),
+        ...answers,
+        page: window.location.href,
+        submittedAt: new Date().toISOString(),
+      };
+      submitBtn.disabled = true;
+      try {
+        if (bannerFile) payload.banner = { name: bannerFile.name, type: bannerFile.type, dataUrl: await readFileAsDataUrl(bannerFile) };
+        await submitLead(payload);
+        document.getElementById('machineList').hidden = true;
+        submitBtn.hidden = true;
+        document.querySelector('[data-step="a6"] .q-back').hidden = true;
+        document.getElementById('advertiserApplicationDone').hidden = false;
+        errorEl.hidden = true;
+      } catch (err) {
+        console.error('Advertiser application failed', err);
+        errorEl.textContent = `We couldn't save your submission. Please retry or email ${FALLBACK_EMAIL} directly.`;
+        errorEl.hidden = false;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    // Banner upload preview + dimension check
     const bannerInput = document.getElementById('ad-banner');
     const uploadBox = document.getElementById('uploadBox');
     const preview = document.getElementById('uploadPreview');

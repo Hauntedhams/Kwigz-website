@@ -85,7 +85,7 @@ const PUBLIC_FILES = new Set([
   'styles.css', 'script.js', 'ads-config.js', 'icons.css', 'icons.svg', 'mockup.js',
   'hero-bg.jpg', 'kwigz-logo-nobg.png', 'kwigz-logo.png',
   'slimwall-installed-web.jpg', 'slimwall-inside-web.jpg', 'yucca-installed-web.jpg', 'IMG_2898.jpeg',
-  'IMG_1200.jpeg', 'Purple Ad Banner on Vape Vending Machine.png',
+  'IMG_1200.jpeg', 'Pool Hall Vending Machines and Cue Ball.png', 'Purple Ad Banner on Vape Vending Machine.png',
   'ad-examples/tattoo-banner.jpg', 'ad-examples/tattoo-machine.jpg', 'ad-examples/alcock-law.jpg',
   'ad-examples/rideout-law.png', 'ad-examples/doran-justice.jpg',
 ]);

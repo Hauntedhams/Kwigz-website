@@ -99,14 +99,14 @@
         <div class="q-step is-active" data-step="choose">
           <div class="path-grid">
             <button type="button" class="path-card" data-path="business">
-              <img class="path-image" src="IMG_1200.jpeg" alt="" loading="lazy" />
+              <img class="path-image" src="Pool%20Hall%20Vending%20Machines%20and%20Cue%20Ball.png" alt="Pool hall vending machines beside a cue ball table" loading="lazy" />
               <span class="path-content">
                 <span class="path-title">I'm a Business Owner</span>
                 <span class="path-description">I'm looking to add passive revenue at no extra cost to my business and keep customers happy.</span>
                 <span class="path-go">Get started →</span>
               </span>
             </button>
-            <button type="button" class="path-card" data-path="advertiser">
+            <button type="button" class="path-card path-card-advertiser" data-path="advertiser">
               <img class="path-image" src="Purple%20Ad%20Banner%20on%20Vape%20Vending%20Machine.png" alt="" loading="lazy" />
               <span class="path-content">
                 <span class="path-title">I'm an Advertiser</span>
@@ -124,18 +124,22 @@
           <p class="q-help">Explore a scenario where customers can buy a vape at your venue and stay for another drink.</p>
           <section class="venue-calculator" aria-label="Potential venue revenue scenario">
             <div class="venue-level"><label for="venueActivity">Venue busyness</label><strong id="venueActivityLabel">Steady</strong></div>
-            <input type="range" id="venueActivity" min="0" max="3" step="1" value="1" aria-label="Venue busyness" />
-            <div class="venue-level-ends"><span>Slow</span><span>Packed</span></div>
+            <input type="range" id="venueActivity" min="0" max="6" step="1" value="2" aria-label="Venue busyness" />
+            <div class="venue-level-ends"><span>Slow</span><span>Full House</span></div>
             <div class="venue-results" aria-live="polite">
-              <div><span>Potential additional drinks</span><strong id="venueDrinks">300–450</strong><small>drinks / month</small></div>
-              <div><span>Potential drink sales</span><strong id="venueDrinkRevenue">$2,100–$3,150</strong><small>gross revenue / month</small></div>
-              <div><span>Vape sales payout</span><strong id="venuePayout">$900</strong><small>at $6 per vape sold / month</small></div>
+              <div><span>Potential additional drinks</span><strong id="venueDrinks">67–100</strong><small>drinks / month</small></div>
+              <div><span>Potential drink sales</span><strong id="venueDrinkRevenue">$467–$700</strong><small>gross revenue / month</small></div>
+              <div><span>Vape sales payout</span><strong id="venuePayout">$200</strong><small>at $6 per vape sold / month</small></div>
             </div>
-            <p class="venue-assumption" id="venueAssumption"></p>
-            <p class="venue-assumption">Illustrative only, not a forecast or guaranteed result. Actual sales and customer behavior vary; drink revenue is not profit.</p>
+            <div class="venue-price-input">
+              <label for="venueDrinkPrice">Average price of an additional drink</label>
+              <div><span>$</span><input type="number" id="venueDrinkPrice" min="0" max="1000" step="0.01" value="7" inputmode="decimal" /></div>
+            </div>
           </section>
           <button type="button" class="btn btn-primary btn-full" id="venueContinue">Check eligibility</button>
           <button type="button" class="q-back" data-back="choose">← Back</button>
+          <p class="venue-assumption" id="venueAssumption"></p>
+          <p class="venue-assumption">Illustrative only, not a forecast or guaranteed result. Actual sales and customer behavior vary; drink revenue is not profit.</p>
         </div>
 
         <div class="q-step" data-step="b1">
@@ -230,15 +234,6 @@
           <button type="button" class="q-back" data-back="choose">← Back</button>
         </div>
 
-        <div class="q-step" data-step="a2">
-          <div class="q-progress"><span style="width:40%"></span></div>
-          <p class="q-count">Step 2 of 5</p>
-          <h3 class="q-question">Where do you want to advertise?</h3>
-          <p class="q-help">Pick a machine. We'll check whether your category is still open there.</p>
-          <div class="machine-list" id="machineList"></div>
-          <button type="button" class="q-back" data-back="a1">← Back</button>
-        </div>
-
         <div class="q-step q-result" data-step="a-taken">
           <div class="fail-icon">!</div>
           <h3 class="q-question" id="takenTitle">That category is already taken here.</h3>
@@ -255,12 +250,12 @@
             <h4>You're on the waitlist.</h4>
             <p>We'll reach out as soon as a spot opens.</p>
           </div>
-          <button type="button" class="q-back" data-back="a2">← Pick a different machine</button>
+          <button type="button" class="q-back" data-back="a6">← Pick a different machine</button>
         </div>
 
         <div class="q-step" data-step="a3">
-          <div class="q-progress"><span style="width:60%"></span></div>
-          <p class="q-count">Step 3 of 5</p>
+          <div class="q-progress"><span style="width:40%"></span></div>
+          <p class="q-count">Step 2 of 5</p>
           <h3 class="q-question" id="planTitle">Choose your monthly plan</h3>
           <div class="offer-box">
             <h4>The offer</h4>
@@ -303,7 +298,7 @@
           <p class="plan-scenario-note" id="planSourceNote"></p>
           <a class="plan-source" id="planSourceLink" target="_blank" rel="noopener noreferrer" hidden>View pricing reference</a>
           <p class="q-fine" id="budgetNote"></p>
-          <button type="button" class="q-back" data-back="a2">← Back</button>
+          <button type="button" class="q-back" data-back="a1">← Back</button>
         </div>
 
         <div class="q-step" data-step="a-call">
@@ -349,8 +344,8 @@
         </div>
 
         <div class="q-step" data-step="a4">
-          <div class="q-progress"><span style="width:80%"></span></div>
-          <p class="q-count">Step 4 of 5</p>
+          <div class="q-progress"><span style="width:60%"></span></div>
+          <p class="q-count">Step 3 of 5</p>
           <h3 class="q-question">Review your campaign</h3>
           <p class="q-help">Your ad will rotate automatically alongside other businesses on this machine during its advertising hours.</p>
           <div class="campaign-summary" id="campaignSummary"></div>
@@ -361,8 +356,8 @@
         </div>
 
         <div class="q-step" data-step="a5">
-          <div class="q-progress"><span style="width:100%"></span></div>
-          <p class="q-count">Step 5 of 5</p>
+          <div class="q-progress"><span style="width:80%"></span></div>
+          <p class="q-count">Step 4 of 5</p>
           <h3 class="q-question">Tell us about your business</h3>
           <p class="q-help">We'll review your application and reach out with payment and launch details.</p>
           <form class="lead-form lead-form-wide" id="advertiserApplyForm" data-type="advertiser-application" novalidate>
@@ -407,7 +402,7 @@
               </div>
               <p class="upload-warn" id="uploadWarn" hidden></p>
             </div>
-            <button type="submit" class="btn btn-lg btn-full">Submit Application</button>
+            <button type="button" class="btn btn-lg btn-full" id="adDetailsContinue">Continue to location →</button>
             <p class="lead-error" hidden></p>
             <p class="lead-fine">No payment today. We'll confirm availability and approve your creative first.</p>
           </form>
@@ -417,6 +412,22 @@
             <p>We'll review your campaign and reach out within 24 hours with payment and launch details.</p>
           </div>
           <button type="button" class="q-back" data-back="a4">← Back</button>
+        </div>
+
+        <div class="q-step" data-step="a6">
+          <div class="q-progress"><span style="width:100%"></span></div>
+          <p class="q-count">Step 5 of 5</p>
+          <h3 class="q-question">Where do you want to advertise?</h3>
+          <p class="q-help">Pick a machine. We'll check whether your category is still open there.</p>
+          <div class="machine-list" id="machineList"></div>
+          <button type="button" class="btn btn-lg btn-full" id="advertiserFinalSubmit">Submit Application</button>
+          <p class="lead-error" id="advertiserFinalError" hidden></p>
+          <div class="lead-done q-result" id="advertiserApplicationDone" hidden>
+            <div class="success-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#check"></use></svg></div>
+            <h4>Application received!</h4>
+            <p>We'll review your campaign and reach out within 24 hours with payment and launch details.</p>
+          </div>
+          <button type="button" class="q-back" data-back="a5">← Back</button>
         </div>
 
       </div>
