@@ -23,6 +23,21 @@
     button, input, select, textarea { font: inherit; color: inherit; }
     [hidden] { display: none !important; }
     .site-icon { stroke-width: 1.9; }
+    .qr-layout { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .qr-form, .qr-item { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 18px; }
+    .qr-form label, .qr-edit label { display: block; font-size: .8rem; font-weight: 700; margin: 12px 0 4px; }
+    .qr-form input, .qr-form select, .qr-edit input { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
+    .qr-form button { margin-top: 16px; }
+    .qr-item + .qr-item { margin-top: 10px; }
+    .qr-item summary { cursor: pointer; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .qr-item summary > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+    .qr-meta { color: var(--muted); font-size: .8rem; margin-top: 3px; }
+    .qr-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .qr-breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-top: 16px; font-size: .82rem; }
+    .qr-breakdown h3 { font-size: .8rem; margin-bottom: 4px; }
+    .qr-breakdown p { color: var(--muted); overflow-wrap: anywhere; }
+    .qr-message { color: var(--muted); padding: 12px 0; }
+    @media (max-width: 800px) { .qr-layout { grid-template-columns: minmax(0, 1fr); } }
 
     /* ---- login ---- */
     .login { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 20% 20%, #fff 0%, var(--bg) 60%); }
@@ -495,6 +510,7 @@
     <img src="/kwigz-logo-nobg.png" alt="KWIGZ" />
     <button class="nav-btn active" data-tab="machines"><svg class="site-icon"><use href="/icons.svg#vending"/></svg> Machines <span class="count" id="navMachineCount" title="Open rotation units">0</span></button>
     <button class="nav-btn" data-tab="leads"><svg class="site-icon"><use href="/icons.svg#clipboard"/></svg> Leads <span class="count" id="navLeadCount" title="To contact + follow-ups due">0</span></button>
+    <button class="nav-btn" data-tab="qr"><svg class="site-icon"><use href="/icons.svg#chart"/></svg> QR Analytics</button>
     <button class="nav-btn" data-tab="import"><svg class="site-icon"><use href="/icons.svg#download"/></svg> Import</button>
     <div class="side-foot">
       <button class="nav-btn" id="refreshBtn"><svg class="site-icon"><use href="/icons.svg#refresh"/></svg> Refresh</button>
@@ -529,6 +545,20 @@
     </section>
 
     <!-- LEADS -->
+    <section data-panel="qr" hidden>
+      <div class="page-head"><div><h1>QR Analytics</h1><p>Scan counts by advertiser and machine</p></div><button class="btn" id="qrRefresh">Refresh</button></div>
+      <div class="stats" id="qrTotals"></div>
+      <div class="qr-layout">
+        <form class="qr-form" id="qrCreate">
+          <h2>Create QR code</h2>
+          <label for="qrCampaign">Campaign and machine</label><select id="qrCampaign" name="campaignId" required></select>
+          <label for="qrSlug">Link name</label><input id="qrSlug" name="slug" placeholder="breezy-cousins" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required />
+          <label for="qrDestination">Destination URL</label><input id="qrDestination" name="destination" type="url" placeholder="https://example.com" required />
+          <button class="btn btn-primary" type="submit">Create QR code</button>
+        </form>
+        <div><h2 style="font-size:1rem;margin-bottom:10px;">Advertiser performance</h2><div id="qrAdvertisers" style="margin-bottom:20px;"></div><h2 style="font-size:1rem;margin-bottom:10px;">QR codes</h2><div id="qrList" class="qr-message">Loading...</div></div>
+      </div>
+    </section>
     <section data-panel="leads" hidden>
       <div class="page-head">
         <div><h1>Leads</h1><p id="leadsSub">Every lead in one place — tick the boxes as you touch them, follow-ups set themselves.</p></div>
@@ -845,6 +875,7 @@
     <button data-m-menu="book">+ Book advertiser</button>
     <button data-m-menu="timeline">Calendar / timeline</button>
     <button data-m-menu="export-campaigns">Export advertisers CSV</button>
+    <button data-m-menu="qr">QR Analytics</button>
     <div class="m-menu-sec">Account</div>
     <button data-m-menu="refresh">Refresh</button>
     <a href="/" target="_blank" rel="noopener">View site</a>
@@ -1036,8 +1067,68 @@
     tab = next;
     $$('.nav-btn[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === next));
     $$('[data-panel]').forEach((p) => p.hidden = p.dataset.panel !== next);
+    if (next === 'qr') loadQr();
     window.scrollTo({ top: 0 });
   }
+
+  let qrCodes = [], qrBase = '';
+  async function loadQr() {
+    const list = $('#qrList');
+    list.textContent = 'Loading...';
+    try {
+      const data = await api('/api/qr/codes');
+      qrCodes = data.codes; qrBase = data.baseUrl;
+      const selected = $('#qrCampaign').value;
+      $('#qrCampaign').innerHTML = '<option value="">Select a campaign</option>' + campaigns.map((c) => `<option value="${esc(c.id)}">${esc(c.business)} · ${esc(machineById(c.machineId).name)} · ${esc(c.status)}</option>`).join('');
+      $('#qrCampaign').value = selected;
+      const total = qrCodes.reduce((sum, code) => sum + Number(code.scans || 0), 0);
+      const advertiserCount = new Set(qrCodes.filter((code) => code.enabled).map((code) => code.advertiser.trim().toLowerCase())).size;
+      $('#qrTotals').innerHTML = `<div class="stat"><div class="label">Recorded scans</div><div class="value">${fmtN(total)}</div></div><div class="stat"><div class="label">Active codes</div><div class="value">${fmtN(qrCodes.filter((code) => code.enabled).length)}</div></div><div class="stat"><div class="label">Advertisers with active codes</div><div class="value">${fmtN(advertiserCount)}</div></div>`;
+      const advertisers = new Map();
+      qrCodes.forEach((code) => { const key = code.advertiser.trim().toLowerCase(); const entry = advertisers.get(key) || { name: code.advertiser, scans: 0 }; entry.scans += Number(code.scans || 0); advertisers.set(key, entry); });
+      $('#qrAdvertisers').innerHTML = [...advertisers.values()].sort((first, second) => second.scans - first.scans).map((entry) => `<div class="qr-item" style="display:flex;justify-content:space-between;gap:12px;"><b>${esc(entry.name)}</b><span>${fmtN(entry.scans)} scans</span></div>`).join('') || '<p class="qr-message">No advertiser data yet.</p>';
+      list.className = '';
+      list.innerHTML = qrCodes.map((code) => `<details class="qr-item" data-qr-id="${esc(code.id)}"><summary><span><b>${esc(code.advertiser)}</b><span class="qr-meta" style="display:block">${esc(machineById(code.machine_id).name)} · ${esc(qrBase)}/${esc(code.slug)} · ${code.enabled ? 'Active' : 'Disabled'}</span></span><strong>${fmtN(code.scans)} scans</strong></summary><div class="qr-actions"><button class="btn btn-sm" type="button" data-qr-download="${esc(code.id)}">${icon('download')} Download PNG</button><button class="btn btn-sm" type="button" data-qr-toggle="${esc(code.id)}">${code.enabled ? 'Disable' : 'Enable'}</button></div><form class="qr-edit" data-qr-edit="${esc(code.id)}"><label>Destination URL<input name="destination" type="url" required value="${esc(code.destination)}" /></label><button class="btn btn-sm" type="submit">Save destination</button></form><div class="qr-breakdown" data-qr-stats>Loading scan details...</div></details>`).join('') || '<p class="qr-message">No QR codes yet.</p>';
+    } catch (error) { list.className = 'qr-message'; list.textContent = error.message; $('#qrTotals').innerHTML = ''; $('#qrAdvertisers').innerHTML = ''; }
+  }
+  $('#qrRefresh').addEventListener('click', loadQr);
+  $('#qrCreate').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector('button'); button.disabled = true;
+    try { await api('/api/qr/codes', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) }); event.currentTarget.reset(); await loadQr(); toast('QR code created'); }
+    catch (error) { toast(error.message); } finally { button.disabled = false; }
+  });
+  $('#qrList').addEventListener('toggle', async (event) => {
+    const item = event.target;
+    if (!item.matches('details[data-qr-id]') || !item.open) return;
+    const target = $('[data-qr-stats]', item); target.textContent = 'Loading scan details...';
+    try {
+      const stats = await api(`/api/qr/codes/${encodeURIComponent(item.dataset.qrId)}/stats`);
+      const rows = (items, label) => items.map((item) => `<p>${esc(label(item))}: ${fmtN(item.scans)}</p>`).join('') || '<p>No scans yet</p>';
+      target.innerHTML = `<div><h3>Recent days (UTC)</h3>${rows(stats.daily.slice(0, 14), (item) => item.day)}</div><div><h3>Devices</h3>${rows(stats.devices, (item) => item.device)}</div><div><h3>Location</h3><p>Not available</p></div><div><h3>Hours (UTC)</h3>${rows(stats.hours, (item) => `${item.hour}:00`)}</div><div><h3>Days of week (UTC)</h3>${rows(stats.weekdays, (item) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][Number(item.weekday)])}</div>`;
+    } catch (error) { target.textContent = error.message; }
+  }, true);
+  $('#qrList').addEventListener('submit', async (event) => {
+    const form = event.target.closest('[data-qr-edit]'); if (!form) return;
+    event.preventDefault();
+    try { await api(`/api/qr/codes/${encodeURIComponent(form.dataset.qrEdit)}`, { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); toast('Destination saved'); }
+    catch (error) { toast(error.message); }
+  });
+  $('#qrList').addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-qr-toggle], [data-qr-download]'); if (!button) return;
+    const id = button.dataset.qrToggle || button.dataset.qrDownload; const code = qrCodes.find((item) => item.id === id); if (!code) return;
+    button.disabled = true;
+    try {
+      if (button.dataset.qrToggle) {
+        if (code.enabled && !confirm('Disable this code? Anyone scanning it will see an unavailable message.')) return;
+        await api(`/api/qr/codes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ enabled: !code.enabled }) }); await loadQr(); toast('QR code updated');
+      } else {
+        const response = await fetch(`/api/qr/codes/${encodeURIComponent(id)}/image`, { headers: authHeaders() });
+        if (!response.ok) throw new Error((await response.json()).error || 'Download failed');
+        const url = URL.createObjectURL(await response.blob()); Object.assign(document.createElement('a'), { href: url, download: `${code.slug}.png` }).click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
+    } catch (error) { toast(error.message); } finally { button.disabled = false; }
+  });
 
   // =====================================================================
   // MACHINES — left: machine list · right: that machine's advertiser slots
@@ -2708,6 +2799,7 @@
       else if (a === 'export-leads') $('#leadExport').click();
       else if (a === 'book') openCampaign();
       else if (a === 'timeline') { machView = 'timeline'; selMachine = mMachine || 'all'; mDeskOpen('machines'); renderMachines(); }
+      else if (a === 'qr') { mDeskOpen('qr'); $('#mTitle').textContent = 'QR Analytics'; }
       else if (a === 'export-campaigns') $('#campaignExport').click();
       else if (a === 'refresh') $('#refreshBtn').click();
       else if (a === 'logout') $('#logoutBtn').click();

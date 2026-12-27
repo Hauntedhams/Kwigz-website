@@ -63,6 +63,7 @@ the contact page) POSTs to `/api/leads`. Each lead is appended to:
 | `DATA_DIR/leads.csv` | spreadsheet-friendly export (also downloadable from `/admin`) |
 | `DATA_DIR/lead-meta.json` | status (new / contacted / won / lost) + your notes per lead |
 | `DATA_DIR/campaigns.json` | advertiser campaigns created in `/admin` |
+| `DATA_DIR/qr-tracking.sqlite` | QR links and scan events |
 | `DATA_DIR/uploads/` | advertiser banner images |
 | `DATA_DIR/prospects.json` | outbound prospects found with Clay (see *Prospecting*) |
 | `DATA_DIR/prospect-runs.json`, `prospect-excluded.json`, `logos/`, `art/` | lead-search history, businesses ruled out, cached logos, AI banner art |
@@ -79,7 +80,7 @@ Render's disk snapshot/backup facilities. A persistent disk is not an offsite ba
 
 ## Admin dashboard (`/admin`)
 
-Password-protected, single-page, no build step. Three pages:
+Password-protected, single-page, no build step. Four pages:
 
 - **Machines** — the main screen. Machines are listed on the left (slots used,
   live revenue, open units); pick one and the right panel shows its advertisers
@@ -138,6 +139,53 @@ Password-protected, single-page, no build step. Three pages:
 - **Import** — a step-by-step import page: what the list is (advertisers or
   machine locations), category + machine, file or paste, column check, import.
   Past imports are listed underneath. See *Import a list* below.
+- **QR Analytics** — create a unique code for a campaign and its machine,
+  download a PNG, update its destination, disable or re-enable it, and view
+   recorded scans by advertiser, code, day, device, and UTC hour/day of week.
+   Location is not currently available.
+
+## QR tracking setup
+
+QR links use the existing Node server and its persistent `DATA_DIR`; no separate
+service or DNS change is needed when `kwigz.com` already points to that server.
+Node 22.13 or later is required. Set `SITE_URL` to `https://kwigz.com` in
+production and make sure `DATA_DIR` is on a persistent disk. Render's Blueprint
+specifies both; verify the live service uses that configuration. GitHub Pages
+alone cannot serve these redirects or store scan data.
+
+In **Admin → QR Analytics**, select a campaign, enter a link name and destination,
+and download the PNG. The link looks like `https://kwigz.com/go/breezy-cousins`.
+Each code is permanently tied to the selected campaign's machine; make separate
+codes for different machines or ads. A link name cannot be reused, even if its
+code is disabled. A destination can be changed without replacing the QR image.
+
+Before printing, deploy the server to the final domain and scan a test PNG on a
+phone. Verify its redirect and scan count, edit the destination and test again,
+then verify the code and count survive a redeploy. Never print codes generated
+with a temporary local or hosting-provider URL. `SITE_URL` controls the domain
+encoded in downloaded images; it must stay reachable for the life of each code.
+
+The server returns temporary, non-cached redirects. Disabled codes show an
+unavailable message. If recording a scan fails after the destination is read,
+the redirect still works; if the server or database lookup is unavailable, it
+may not. The `qr-tracking.sqlite` database is created on first use and must be
+backed up together with the rest of `DATA_DIR`. Use consistent disk snapshots
+or SQLite's backup facility, keep an offsite copy, and test restores. An
+ephemeral disk will lose links and counts on redeploy; losing the database can
+break already-printed codes. This uses the existing hosting plan, which may have
+its own charges and availability limits.
+
+Counts represent recorded requests, not guaranteed people or conversions.
+Known automated previews and HEAD requests are excluded on a best-effort basis;
+other bots and repeat visits can still be counted. Unique visitors are not
+currently measured. Scan events store a timestamp and coarse device type, not
+raw IP addresses or tracking cookies. Location is not collected. Events are
+retained until removed from the database. Review hosting-provider logging,
+establish a retention policy, and update the site's privacy disclosures before launch.
+Reports use UTC for scan dates, weekdays and hours. Advertiser totals group
+matching advertiser names, so keep names consistent across campaigns.
+
+The QR test uses an isolated temporary database and never edits production data.
 
 ### Campaign workflow
 

@@ -35,6 +35,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const vm = require('vm');
+const QRCode = require('qrcode');
+const { createQrStore } = require('./qr-tracking');
 const { createClayClient } = require('./clay');
 const { createGeminiClient } = require('./gemini');
 const { createProspecting, readCoordinates, normalizeAltEmails, normalizeAltPhones } = require('./prospecting');
@@ -292,6 +294,60 @@ async function readJsonBody(req) {
   try { data = JSON.parse(raw || '{}'); } catch { throw new Error('Invalid JSON body'); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Expected a JSON object');
   return data;
+}
+
+async function handleQr(req, res, pathname) {
+  const suffix = pathname.slice('/api/qr'.length);
+  try {
+    const store = getQrStore();
+    if (suffix === '/codes' && req.method === 'GET') return sendJson(res, 200, { ok: true, baseUrl: `${SITE_URL}/go`, codes: store.list() });
+    if (suffix === '/codes' && req.method === 'POST') {
+      const input = await readJsonBody(req);
+      const campaign = readCampaigns().find((item) => item.id === input.campaignId);
+      if (!campaign) return sendJson(res, 400, { ok: false, error: 'Select an existing campaign.' });
+      return sendJson(res, 201, { ok: true, id: store.create(input, campaign) });
+    }
+    const match = suffix.match(/^\/codes\/([a-f0-9-]+)(?:\/(stats|image))?$/);
+    if (!match) return sendJson(res, 404, { ok: false, error: 'Not found' });
+    const code = store.byId(match[1]);
+    if (!code) return sendJson(res, 404, { ok: false, error: 'QR code not found.' });
+    if (match[2] === 'stats' && req.method === 'GET') return sendJson(res, 200, { ok: true, ...store.stats(code.id) });
+    if (match[2] === 'image' && req.method === 'GET') {
+      const image = await QRCode.toBuffer(`${SITE_URL}/go/${code.slug}`, { type: 'png', width: 1200, margin: 4, errorCorrectionLevel: 'M' });
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Disposition': `attachment; filename="${code.slug}.png"`, 'Cache-Control': 'no-store' });
+      return res.end(image);
+    }
+    if (!match[2] && req.method === 'PATCH') { store.update(code, await readJsonBody(req)); return sendJson(res, 200, { ok: true }); }
+    return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+  } catch (error) {
+    if (error.status) return sendJson(res, error.status, { ok: false, error: error.message });
+    console.error('QR tracking failed:', error.message);
+    return sendJson(res, 500, { ok: false, error: 'QR tracking is temporarily unavailable.' });
+  }
+}
+
+let qrStore;
+function getQrStore() {
+  if (!qrStore) qrStore = createQrStore(path.join(DATA_DIR, 'qr-tracking.sqlite'));
+  return qrStore;
+}
+
+function handleQrRedirect(req, res, slug) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405, { Allow: 'GET, HEAD' }); return res.end('Method not allowed'); }
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 80) { res.writeHead(404); return res.end('QR link not found'); }
+  let code;
+  try { code = getQrStore().bySlug(slug); }
+  catch (error) { console.error('QR lookup failed:', error.message); res.writeHead(503); return res.end('QR link temporarily unavailable'); }
+  if (!code) { res.writeHead(404); return res.end('QR link not found'); }
+  if (!code.enabled) { res.writeHead(410); return res.end('This QR link is unavailable'); }
+  const agent = req.headers['user-agent'] || '';
+  if (req.method === 'GET' && !/bot|crawler|spider|preview|slurp|facebookexternalhit|whatsapp|telegram|discord/i.test(agent)) {
+    try { getQrStore().record(code, agent); }
+    catch (error) { console.error('QR scan recording failed:', error.message); }
+  }
+  res.writeHead(302, { Location: code.destination, 'Referrer-Policy': 'no-referrer' });
+  return res.end();
 }
 
 function isValidEmail(v) {
@@ -917,6 +973,7 @@ async function route(req, res) {
 
   // --- public ---
   if (p === '/healthz') return sendJson(res, 200, { ok: true, uptime: process.uptime() });
+  if (p.startsWith('/go/')) return handleQrRedirect(req, res, p.slice(4));
   if (p === '/api/leads' && req.method === 'POST') return handleLeadPost(req, res).catch((e) => sendJson(res, 500, { ok: false, error: e.message }));
   if (p === '/api/availability' && req.method === 'GET') return sendJson(res, 200, { ok: true, machines: availability() });
   if (p === '/api/stripe/webhook' && req.method === 'POST') return handleStripeWebhook(req, res);
@@ -955,6 +1012,8 @@ async function route(req, res) {
 
   if (p.startsWith('/api/') || p.startsWith('/api/uploads/')) {
     if (!isAdmin(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+
+    if (p.startsWith('/api/qr/')) return handleQr(req, res, p);
 
     if (p === '/api/leads' && req.method === 'GET') {
       const leads = readLeads();
