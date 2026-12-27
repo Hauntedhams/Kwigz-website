@@ -15,8 +15,8 @@
 //   STRIPE_WEBHOOK_SECRET  whsec_… from the webhook endpoint for POST /api/stripe/webhook
 //   SITE_URL               public origin used for post-payment redirects (default https://kwigz.com)
 //   CLAY_API_KEY           Clay Public API key (enables the admin "Generate leads" prospecting tools)
-//   GEMINI_API_KEY         Google AI Studio key (enables AI banner art for mockups; free tier works)
-//   GEMINI_IMAGE_MODEL     optional model override (default gemini-nano-banana-2.1)
+//   OPENAI_API_KEY         OpenAI API key (enables paid AI banner art for mockups)
+//   OPENAI_IMAGE_MODEL     optional model override (default gpt-image-2.6-sunburst)
 //
 // Public:  POST /api/leads   GET /api/availability   GET /healthz   POST /api/stripe/webhook
 //          GET /preview/<token>   GET /api/preview/<token>[/logo|/art]   (advertiser mockup pages)
@@ -38,7 +38,7 @@ const vm = require('vm');
 const QRCode = require('qrcode');
 const { createQrStore } = require('./qr-tracking');
 const { createClayClient } = require('./clay');
-const { createGeminiClient } = require('./gemini');
+const { createOpenAIImageClient } = require('./openai-image');
 const { createProspecting, readCoordinates, normalizeAltEmails, normalizeAltPhones } = require('./prospecting');
 const { lookupWebsite } = require('./website-lookup');
 const prospectingConfig = require('./prospecting-config');
@@ -78,8 +78,8 @@ vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'ads-config.js'), 'utf8'), co
 const ADS = configContext.window.KWIGZ_ADS;
 const CLAY_API_KEY = process.env.CLAY_API_KEY || '';
 const clay = CLAY_API_KEY ? createClayClient({ apiKey: CLAY_API_KEY, base: process.env.CLAY_API_BASE || undefined, log: (m) => console.log(`[clay] ${m}`) }) : null; // CLAY_API_BASE overridable for tests only
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
-const gemini = GEMINI_API_KEY ? createGeminiClient({ apiKey: GEMINI_API_KEY, base: process.env.GEMINI_API_BASE || undefined, model: process.env.GEMINI_IMAGE_MODEL || undefined, log: (m) => console.log(`[gemini] ${m}`) }) : null;
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
+const imageClient = OPENAI_API_KEY ? createOpenAIImageClient({ apiKey: OPENAI_API_KEY, base: process.env.OPENAI_API_BASE || undefined, model: process.env.OPENAI_IMAGE_MODEL || undefined }) : null;
 const PUBLIC_FILES = new Set([
   'index.html', 'about.html', 'revenue.html', 'compliance.html', 'contact.html', 'payment-complete.html',
   'styles.css', 'script.js', 'ads-config.js', 'icons.css', 'icons.svg', 'mockup.js',
@@ -127,7 +127,7 @@ for (const m of readJson(MACHINES_FILE, [])) {
   if (existing) Object.assign(existing, m);
   else ADS.machines.push({ ...m, takenCategories: [], custom: true });
 }
-const prospecting = createProspecting({ dataDir: DATA_DIR, ads: ADS, config: prospectingConfig, clay, gemini, siteUrl: SITE_URL, log: console.log });
+const prospecting = createProspecting({ dataDir: DATA_DIR, ads: ADS, config: prospectingConfig, clay, imageClient, siteUrl: SITE_URL, log: console.log });
 
 // ---------- storage helpers ----------
 
@@ -303,8 +303,8 @@ async function handleQr(req, res, pathname) {
     if (suffix === '/codes' && req.method === 'GET') return sendJson(res, 200, { ok: true, baseUrl: `${SITE_URL}/go`, codes: store.list() });
     if (suffix === '/codes' && req.method === 'POST') {
       const input = await readJsonBody(req);
-      const campaign = readCampaigns().find((item) => item.id === input.campaignId);
-      if (!campaign) return sendJson(res, 400, { ok: false, error: 'Select an existing campaign.' });
+      const campaign = input.campaignId ? readCampaigns().find((item) => item.id === input.campaignId) : null;
+      if (input.campaignId && !campaign) return sendJson(res, 400, { ok: false, error: 'Campaign not found.' });
       return sendJson(res, 201, { ok: true, id: store.create(input, campaign) });
     }
     const match = suffix.match(/^\/codes\/([a-f0-9-]+)(?:\/(stats|image))?$/);
@@ -317,7 +317,14 @@ async function handleQr(req, res, pathname) {
       res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Disposition': `attachment; filename="${code.slug}.png"`, 'Cache-Control': 'no-store' });
       return res.end(image);
     }
-    if (!match[2] && req.method === 'PATCH') { store.update(code, await readJsonBody(req)); return sendJson(res, 200, { ok: true }); }
+    if (!match[2] && req.method === 'PATCH') {
+      const input = await readJsonBody(req);
+      if (input.machineId !== undefined && (typeof input.machineId !== 'string' || (input.machineId && !ADS.machines.some((machine) => machine.id === input.machineId)))) return sendJson(res, 400, { ok: false, error: 'Select a valid machine.' });
+      if (input.categoryId !== undefined && (typeof input.categoryId !== 'string' || (input.categoryId && !ADS.categories.some((category) => category.id === input.categoryId)))) return sendJson(res, 400, { ok: false, error: 'Select a valid business type.' });
+      if (input.advertiser !== undefined && typeof input.advertiser !== 'string') return sendJson(res, 400, { ok: false, error: 'Enter an advertiser name.' });
+      store.update(code, input);
+      return sendJson(res, 200, { ok: true });
+    }
     return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
   } catch (error) {
     if (error.status) return sendJson(res, error.status, { ok: false, error: error.message });
@@ -1145,5 +1152,5 @@ server.listen(PORT, () => {
   console.log(`Data directory: ${DATA_DIR}`);
   console.log(`Stripe: ${STRIPE_SECRET_KEY ? `${STRIPE_MODE} mode${STRIPE_WEBHOOK_SECRET ? '' : ' (no STRIPE_WEBHOOK_SECRET — payments will not auto-confirm)'}` : 'not configured'}`);
   console.log(`Clay lead generation: ${clay ? 'enabled' : 'not configured (set CLAY_API_KEY)'}`);
-  console.log(`Gemini banner art: ${gemini ? `enabled (${gemini.model})` : 'not configured (set GEMINI_API_KEY)'}`);
+  console.log(`OpenAI banner art: ${imageClient ? `enabled (${imageClient.model})` : 'not configured (set OPENAI_API_KEY)'}`);
 });

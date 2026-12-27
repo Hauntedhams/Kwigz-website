@@ -8,9 +8,35 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const vm = require('node:vm');
 const { extractResults, isPublicAddress, lookupWebsite, pinnedLookup } = require('./website-lookup');
+const { createOpenAIImageClient } = require('./openai-image');
 
 const password = 'integration-test-password-only-123456';
 const serverFile = path.join(__dirname, 'leads-server.js');
+
+test('OpenAI image client generates wide PNGs and includes logo references when available', async () => {
+  const calls = [];
+  const png = Buffer.from('89504e470d0a1a0a00000000', 'hex');
+  const client = createOpenAIImageClient({ apiKey: 'test-key', fetchImpl: async (url, options) => {
+    calls.push({ url, options, body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ data: [{ b64_json: png.toString('base64') }] }), { status: 200 });
+  } });
+  const image = await client.generateImage({ prompt: 'A wide background' });
+  assert.deepEqual(image.buffer, png);
+  assert.equal(image.model, 'gpt-image-2.6-sunburst');
+  assert.equal(calls[0].url, 'https://api.openai.com/v1/images/generations');
+  assert.equal(calls[0].body.size, '1440x592');
+  assert.equal(calls[0].body.quality, 'medium');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer test-key');
+  await client.generateImage({ prompt: 'Match the logo colors', images: [{ mimeType: 'image/png', data: png }] });
+  assert.equal(calls[1].url, 'https://api.openai.com/v1/images/edits');
+  assert.equal(calls[1].body.images[0].image_url, `data:image/png;base64,${png.toString('base64')}`);
+  assert.equal(calls[1].body.store, false);
+  assert.throws(() => createOpenAIImageClient({ apiKey: '' }), /OPENAI_API_KEY/);
+  const limited = createOpenAIImageClient({ apiKey: 'test', fetchImpl: async () => new Response(JSON.stringify({ error: { message: 'quota' } }), { status: 429 }) });
+  await assert.rejects(limited.generateImage({ prompt: 'test' }), /billing and usage limits/);
+  const empty = createOpenAIImageClient({ apiKey: 'test', fetchImpl: async () => new Response(JSON.stringify({ data: [] }), { status: 200 }) });
+  await assert.rejects(empty.generateImage({ prompt: 'test' }), /no valid PNG/);
+});
 
 test('website lookup extracts published contact candidates without inventing addresses', () => {
   const html = `<html><body>
@@ -813,7 +839,7 @@ test('lead generation: Clay search → enrich → radius → contacts → emails
   const clay = await startFakeClay();
   let instance;
   try {
-    instance = await start(dataDir, { CLAY_API_KEY: 'test-clay-key', CLAY_API_BASE: clay.base, GEMINI_API_KEY: 'test-gemini-key', GEMINI_API_BASE: `${clay.base}/v1beta`, GEMINI_IMAGE_MODEL: 'gemini-missing-model', SITE_URL: 'https://kwigz.test' });
+    instance = await start(dataDir, { CLAY_API_KEY: 'test-clay-key', CLAY_API_BASE: clay.base, OPENAI_API_KEY: 'test-openai-key', OPENAI_API_BASE: `${clay.base}/v1`, SITE_URL: 'https://kwigz.test' });
     const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${password}` };
     const call = async (method, p, body) => {
       const res = await fetch(`${instance.base}${p}`, { method, headers: auth, body: body ? JSON.stringify(body) : undefined });
@@ -826,7 +852,7 @@ test('lead generation: Clay search → enrich → radius → contacts → emails
 
     const status = await call('GET', '/api/prospecting/status');
     assert.equal(status.data.clay.configured, true);
-    assert.equal(status.data.gemini.configured, true);
+    assert.equal(status.data.openai.configured, true);
     assert.equal(status.data.categories.find((c) => c.id === 'dui').configured, true);
     assert.equal(status.data.machines[0].geo, true);
     const credits = await call('GET', '/api/prospecting/credits');
@@ -908,20 +934,20 @@ test('lead generation: Clay search → enrich → radius → contacts → emails
     assert.equal((await fetch(`${instance.base}/api/preview/${'0'.repeat(24)}`)).status, 404);
     assert.equal(pubData.artUrl, '', 'no AI art yet → classic banner');
 
-    // AI banner art: Gemini paints the background (logo sent as a reference), real text stays client-side.
+    // AI banner art: OpenAI paints the background (logo sent as a reference), real text stays client-side.
     assert.equal((await fetch(`${instance.base}/api/prospects/${nova.id}/art`, { method: 'POST' })).status, 401);
     const art = await call('POST', `/api/prospects/${nova.id}/art`, { count: 1, direction: 'gold accents' });
     assert.equal(art.status, 200, JSON.stringify(art.data));
     assert.equal(art.data.made.length, 1);
     assert.equal(art.data.prospect.art.selected, art.data.made[0]);
-    assert.equal(art.data.prospect.art.variants[0].model, 'gemini-nano-banana-2.1', 'unavailable configured model falls back to the default');
+    assert.equal(art.data.prospect.art.variants[0].model, 'gpt-image-2.6-sunburst');
     assert.match(art.data.prospect.art.prompt, /for a DUI \/ Criminal Defense business called "Nova Law Group" in Phoenix/);
     assert.match(art.data.prospect.art.prompt, /in Phoenix, Arizona\.\nScene: a dim city street/);
     assert.match(art.data.prospect.art.prompt, /gold accents/);
-    const geminiCall = clay.calls.find((c) => c.path === '/v1beta/interactions' && !/missing/.test(c.body.model));
-    assert.equal(geminiCall.body.response_format.aspect_ratio, '21:9');
-    assert.equal(geminiCall.body.input.filter((b) => b.type === 'image').length, 1, 'logo attached as a color reference');
-    assert.equal(geminiCall.body.store, false);
+    const imageCall = clay.calls.find((c) => c.path === '/v1/images/edits');
+    assert.equal(imageCall.body.size, '1440x592');
+    assert.equal(imageCall.body.images.length, 1, 'logo attached as a color reference');
+    assert.equal(imageCall.body.store, false);
     const vid = art.data.made[0];
     const artImg = await fetch(`${instance.base}/api/prospects/${nova.id}/art/${vid}`, { headers: auth });
     assert.equal(artImg.status, 200);
@@ -1004,17 +1030,17 @@ test('gemini client: model fallback, blocked prompts, and daily quota are report
   } finally { await fake.close(); }
 });
 
-test('without GEMINI_API_KEY art generation reports as not configured', async () => {
+test('without OPENAI_API_KEY art generation reports as not configured', async () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'kwigz-nogemini-'));
   let instance;
   try {
-    instance = await start(dataDir, { CLAY_API_KEY: '', GEMINI_API_KEY: '' });
+    instance = await start(dataDir, { CLAY_API_KEY: '', OPENAI_API_KEY: '' });
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${password}` };
     const status = await (await fetch(`${instance.base}/api/prospecting/status`, { headers })).json();
-    assert.equal(status.gemini.configured, false);
+    assert.equal(status.openai.configured, false);
     const res = await fetch(`${instance.base}/api/prospects/nope/art`, { method: 'POST', headers, body: '{}' });
     assert.equal(res.status, 400);
-    assert.match((await res.json()).error, /GEMINI_API_KEY/);
+    assert.match((await res.json()).error, /OPENAI_API_KEY/);
   } finally {
     if (instance) await stop(instance.child);
     rmSync(dataDir, { recursive: true, force: true });
@@ -1106,7 +1132,7 @@ test('manual import: Google Maps rows become prospects, dedupe, drafts/mockup/ar
   const fake = await startFakeClay();
   let instance;
   try {
-    instance = await start(dataDir, { CLAY_API_KEY: '', GEMINI_API_KEY: 'test-gemini-key', GEMINI_API_BASE: `${fake.base}/v1beta`, SITE_URL: 'https://kwigz.test' });
+    instance = await start(dataDir, { CLAY_API_KEY: '', OPENAI_API_KEY: 'test-openai-key', OPENAI_API_BASE: `${fake.base}/v1`, SITE_URL: 'https://kwigz.test' });
     const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${password}` };
     const call = async (method, p, body) => { const res = await fetch(`${instance.base}${p}`, { method, headers: auth, body: body ? JSON.stringify(body) : undefined }); return { status: res.status, data: await res.json() }; };
 
@@ -1171,7 +1197,7 @@ test('manual import: Google Maps rows become prospects, dedupe, drafts/mockup/ar
     assert.equal(custom.status, 200);
     assert.equal(custom.data.prospect.art.selected, art.data.prospect.art.selected);
     assert.equal(custom.data.prospect.art.variants[1].prompt, 'Custom background: bright gold, no text');
-    assert.ok(fake.calls.some((c) => c.path === '/v1beta/interactions' && c.body.input[0].text === 'Custom background: bright gold, no text'));
+    assert.ok(fake.calls.some((c) => c.path.startsWith('/v1/images/') && c.body.prompt === 'Custom background: bright gold, no text'));
     assert.equal((await call('POST', `/api/prospects/${suzuki.id}/art`, { count: 3, select: false })).status, 200);
     const six = await call('POST', `/api/prospects/${suzuki.id}/art`, { select: false });
     assert.equal(six.data.prospect.art.variants.length, 6);

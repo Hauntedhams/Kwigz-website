@@ -6,7 +6,7 @@
 //          business phone scraped from the company website. Saved as prospects.
 // Step 2 — POST /api/prospects/generate: writes the email / text / LinkedIn drafts and
 //          creates the public mockup preview link for each prospect.
-//          POST /api/prospects/:id/art (optional): Gemini paints banner background art from
+//          POST /api/prospects/:id/art (optional): OpenAI paints banner background art from
 //          the lead's category + logo; the real logo/phone/name are drawn on top client-side.
 // Then the admin "sends" by copying the draft (mailto:/sms:/LinkedIn), logs the touch,
 // and the prospect shows up again in "Needs attention" when the follow-up is due.
@@ -140,12 +140,12 @@ function normalizeAltPhones(list, max = 12) {
   return out;
 }
 
-function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl, log = console.log, fetchImpl = fetch }) {
+function createProspecting({ dataDir, ads, config, clay, imageClient = null, siteUrl, log = console.log, fetchImpl = fetch }) {
   const PROSPECTS_FILE = path.join(dataDir, 'prospects.json');
   const RUNS_FILE = path.join(dataDir, 'prospect-runs.json');
   const EXCLUDED_FILE = path.join(dataDir, 'prospect-excluded.json'); // enriched once, ruled out (e.g. outside radius) — never pay for them again
   const LOGO_DIR = path.join(dataDir, 'logos');
-  const ART_DIR = path.join(dataDir, 'art'); // Gemini banner backgrounds, <variantId>.png
+  const ART_DIR = path.join(dataDir, 'art'); // AI banner backgrounds, <variantId>.png
   const IMPORTS_FILE = path.join(dataDir, 'prospect-imports.json'); // manual list imports (Google Maps etc.)
   const IMPORT_DIR = path.join(dataDir, 'imports'); // the raw files as uploaded, <importId>.<ext>
   fs.mkdirSync(LOGO_DIR, { recursive: true });
@@ -196,7 +196,7 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
     const runs = readRuns();
     return {
       clay: { configured: Boolean(clay) },
-      gemini: { configured: Boolean(gemini), model: gemini ? gemini.model : '', maxVariants: config.art.maxVariants },
+      openai: { configured: Boolean(imageClient), model: imageClient ? imageClient.model : '', maxVariants: config.art.maxVariants },
       defaults: { limit: config.defaults.limit, maxLimit: config.defaults.maxLimit, radiusMiles: config.defaults.radiusMiles, followUpDays: config.defaults.followUpDays, contactsPerCompany: config.defaults.contactsPerCompany },
       creditEstimates: config.creditEstimates,
       sender: config.sender,
@@ -1040,7 +1040,7 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
     return p ? { prospect: p, spec: mockupSpec(p) } : null;
   }
 
-  // ---------- AI banner art (Gemini) ----------
+  // ---------- AI banner art ----------
 
   const selectedArt = (p) => (p?.art?.variants || []).find((v) => v.id === p.art.selected) || null;
   const artPath = (variantId) => path.join(ART_DIR, `${variantId}.png`);
@@ -1058,7 +1058,7 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
 
   // Generates `count` background variants sequentially to limit provider requests.
   async function generateArt(id, { count = 1, direction = '', prompt: customPrompt, select = true } = {}) {
-    if (!gemini) throw new Error('AI art is not configured on the server (set GEMINI_API_KEY).');
+    if (!imageClient) throw new Error('AI art is not configured on the server (set OPENAI_API_KEY).');
     const n = Math.max(1, Math.min(3, Math.round(Number(count) || 1)));
     const p = readProspects().find((x) => x.id === id);
     if (!p) return null;
@@ -1072,17 +1072,17 @@ function createProspecting({ dataDir, ads, config, clay, gemini = null, siteUrl,
     let lastErr = null;
     for (let i = 0; i < n; i++) {
       try {
-        const { buffer, model } = await gemini.generateImage({ prompt, images: refs, aspectRatio: config.art.aspectRatio, imageSize: config.art.imageSize });
+        const { buffer, model } = await imageClient.generateImage({ prompt, images: refs });
         const variant = { id: newId('art'), createdAt: nowISO(), model, direction: clean(direction, 300), prompt, bytes: buffer.length };
         fs.writeFileSync(artPath(variant.id), buffer);
         made.push(variant);
       } catch (err) {
         lastErr = err;
-        log(`[gemini] art for ${p.business} failed: ${err.message}`);
+        log(`[openai] art for ${p.business} failed: ${err.message}`);
         break;
       }
     }
-    if (!made.length) throw lastErr || new Error('Gemini returned no image');
+    if (!made.length) throw lastErr || new Error('OpenAI returned no image');
     // Re-read: generation took a while and the admin may have edited the prospect meanwhile.
     const prospects = readProspects();
     const cur = prospects.find((x) => x.id === id);

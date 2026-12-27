@@ -26,7 +26,7 @@
     .qr-layout { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 20px; align-items: start; }
     .qr-form, .qr-item { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 18px; }
     .qr-form label, .qr-edit label { display: block; font-size: .8rem; font-weight: 700; margin: 12px 0 4px; }
-    .qr-form input, .qr-form select, .qr-edit input { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
+    .qr-form input, .qr-form select, .qr-edit input, .qr-edit select { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
     .qr-form button { margin-top: 16px; }
     .qr-item + .qr-item { margin-top: 10px; }
     .qr-item summary { cursor: pointer; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
@@ -551,8 +551,7 @@
       <div class="qr-layout">
         <form class="qr-form" id="qrCreate">
           <h2>Create QR code</h2>
-          <label for="qrCampaign">Campaign and machine</label><select id="qrCampaign" name="campaignId" required></select>
-          <label for="qrSlug">Link name</label><input id="qrSlug" name="slug" placeholder="breezy-cousins" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" required />
+          <label for="qrSlug">Link name</label><input id="qrSlug" name="slug" placeholder="Breezy Ink" maxlength="200" required />
           <label for="qrDestination">Destination URL</label><input id="qrDestination" name="destination" type="url" placeholder="https://example.com" required />
           <button class="btn btn-primary" type="submit">Create QR code</button>
         </form>
@@ -897,7 +896,7 @@
   const authHeaders = () => (token ? { Authorization: `Bearer ${token}` } : {});
   let leads = [], campaigns = [], stripe = { enabled: false, mode: 'test', webhook: false };
   let scripts = [];
-  let prospects = [], prospecting = { clay: { configured: false }, gemini: { configured: false }, categories: [], machines: [], imports: [], defaults: { limit: 15, maxLimit: 20, radiusMiles: 20, followUpDays: 2 }, creditEstimates: {}, sender: {} };
+  let prospects = [], prospecting = { clay: { configured: false }, openai: { configured: false }, categories: [], machines: [], imports: [], defaults: { limit: 15, maxLimit: 20, radiusMiles: 20, followUpDays: 2 }, creditEstimates: {}, sender: {} };
   let tab = 'machines';
 
   // ---------- helpers ----------
@@ -1078,9 +1077,6 @@
     try {
       const data = await api('/api/qr/codes');
       qrCodes = data.codes; qrBase = data.baseUrl;
-      const selected = $('#qrCampaign').value;
-      $('#qrCampaign').innerHTML = '<option value="">Select a campaign</option>' + campaigns.map((c) => `<option value="${esc(c.id)}">${esc(c.business)} · ${esc(machineById(c.machineId).name)} · ${esc(c.status)}</option>`).join('');
-      $('#qrCampaign').value = selected;
       const total = qrCodes.reduce((sum, code) => sum + Number(code.scans || 0), 0);
       const advertiserCount = new Set(qrCodes.filter((code) => code.enabled).map((code) => code.advertiser.trim().toLowerCase())).size;
       $('#qrTotals').innerHTML = `<div class="stat"><div class="label">Recorded scans</div><div class="value">${fmtN(total)}</div></div><div class="stat"><div class="label">Active codes</div><div class="value">${fmtN(qrCodes.filter((code) => code.enabled).length)}</div></div><div class="stat"><div class="label">Advertisers with active codes</div><div class="value">${fmtN(advertiserCount)}</div></div>`;
@@ -1088,15 +1084,22 @@
       qrCodes.forEach((code) => { const key = code.advertiser.trim().toLowerCase(); const entry = advertisers.get(key) || { name: code.advertiser, scans: 0 }; entry.scans += Number(code.scans || 0); advertisers.set(key, entry); });
       $('#qrAdvertisers').innerHTML = [...advertisers.values()].sort((first, second) => second.scans - first.scans).map((entry) => `<div class="qr-item" style="display:flex;justify-content:space-between;gap:12px;"><b>${esc(entry.name)}</b><span>${fmtN(entry.scans)} scans</span></div>`).join('') || '<p class="qr-message">No advertiser data yet.</p>';
       list.className = '';
-      list.innerHTML = qrCodes.map((code) => `<details class="qr-item" data-qr-id="${esc(code.id)}"><summary><span><b>${esc(code.advertiser)}</b><span class="qr-meta" style="display:block">${esc(machineById(code.machine_id).name)} · ${esc(qrBase)}/${esc(code.slug)} · ${code.enabled ? 'Active' : 'Disabled'}</span></span><strong>${fmtN(code.scans)} scans</strong></summary><div class="qr-actions"><button class="btn btn-sm" type="button" data-qr-download="${esc(code.id)}">${icon('download')} Download PNG</button><button class="btn btn-sm" type="button" data-qr-toggle="${esc(code.id)}">${code.enabled ? 'Disable' : 'Enable'}</button></div><form class="qr-edit" data-qr-edit="${esc(code.id)}"><label>Destination URL<input name="destination" type="url" required value="${esc(code.destination)}" /></label><button class="btn btn-sm" type="submit">Save destination</button></form><div class="qr-breakdown" data-qr-stats>Loading scan details...</div></details>`).join('') || '<p class="qr-message">No QR codes yet.</p>';
+      list.innerHTML = qrCodes.map((code) => {
+        const machine = code.machine_id ? machineById(code.machine_id).name : 'No machine assigned';
+        const category = code.category_id ? catById(code.category_id).label : 'No business type assigned';
+        const machines = ADS.machines.map((item) => `<option value="${esc(item.id)}" ${item.id === code.machine_id ? 'selected' : ''}>${esc(item.name)}</option>`).join('');
+        const categories = ADS.categories.map((item) => `<option value="${esc(item.id)}" ${item.id === code.category_id ? 'selected' : ''}>${esc(item.label)}</option>`).join('');
+        return `<details class="qr-item" data-qr-id="${esc(code.id)}"><summary><span><b>${esc(code.advertiser)}</b><span class="qr-meta" style="display:block">${esc(machine)} · ${esc(category)} · ${esc(qrBase)}/${esc(code.slug)} · ${code.enabled ? 'Active' : 'Disabled'}</span></span><strong>${fmtN(code.scans)} scans</strong></summary><div class="qr-actions"><button class="btn btn-sm" type="button" data-qr-download="${esc(code.id)}">${icon('download')} Download PNG</button><button class="btn btn-sm" type="button" data-qr-toggle="${esc(code.id)}">${code.enabled ? 'Disable' : 'Enable'}</button><button class="btn btn-sm" type="button" data-qr-match="${esc(code.id)}" aria-expanded="false">Match to</button></div><form class="qr-edit" data-qr-match-form="${esc(code.id)}" hidden><label>Advertiser<input name="advertiser" required maxlength="200" value="${esc(code.advertiser)}" /></label><label>Machine<select name="machineId"><option value="">No machine assigned</option>${machines}</select></label><label>Business type<select name="categoryId"><option value="">No business type assigned</option>${categories}</select></label><p class="qr-meta">All recorded scans stay with this code when its match changes.</p><button class="btn btn-sm" type="submit">Save match</button></form><form class="qr-edit" data-qr-edit="${esc(code.id)}"><label>Destination URL<input name="destination" type="url" required value="${esc(code.destination)}" /></label><button class="btn btn-sm" type="submit">Save destination</button></form><div class="qr-breakdown" data-qr-stats>Loading scan details...</div></details>`;
+      }).join('') || '<p class="qr-message">No QR codes yet.</p>';
     } catch (error) { list.className = 'qr-message'; list.textContent = error.message; $('#qrTotals').innerHTML = ''; $('#qrAdvertisers').innerHTML = ''; }
   }
   $('#qrRefresh').addEventListener('click', loadQr);
   $('#qrCreate').addEventListener('submit', async (event) => {
     event.preventDefault();
-    const button = event.currentTarget.querySelector('button'); button.disabled = true;
-    try { await api('/api/qr/codes', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) }); event.currentTarget.reset(); await loadQr(); toast('QR code created'); }
-    catch (error) { toast(error.message); } finally { button.disabled = false; }
+    const form = event.currentTarget;
+    const button = form.querySelector('button'); button.disabled = true;
+    try { await api('/api/qr/codes', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); form.reset(); await loadQr(); toast('QR code created'); }
+    catch (error) { if (error.status === 409) await loadQr(); toast(error.message); } finally { button.disabled = false; }
   });
   $('#qrList').addEventListener('toggle', async (event) => {
     const item = event.target;
@@ -1109,12 +1112,28 @@
     } catch (error) { target.textContent = error.message; }
   }, true);
   $('#qrList').addEventListener('submit', async (event) => {
-    const form = event.target.closest('[data-qr-edit]'); if (!form) return;
+    const form = event.target.closest('[data-qr-edit], [data-qr-match-form]'); if (!form) return;
     event.preventDefault();
-    try { await api(`/api/qr/codes/${encodeURIComponent(form.dataset.qrEdit)}`, { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(form))) }); toast('Destination saved'); }
+    const id = form.dataset.qrEdit || form.dataset.qrMatchForm;
+    try {
+      await api(`/api/qr/codes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+      if (form.dataset.qrMatchForm) {
+        await loadQr();
+        const item = $$('#qrList details[data-qr-id]').find((node) => node.dataset.qrId === id);
+        if (item) item.open = true;
+        toast('Match saved');
+      } else toast('Destination saved');
+    }
     catch (error) { toast(error.message); }
   });
   $('#qrList').addEventListener('click', async (event) => {
+    const matchButton = event.target.closest('[data-qr-match]');
+    if (matchButton) {
+      const form = $('[data-qr-match-form]', matchButton.closest('.qr-item'));
+      form.hidden = !form.hidden;
+      matchButton.setAttribute('aria-expanded', String(!form.hidden));
+      return;
+    }
     const button = event.target.closest('[data-qr-toggle], [data-qr-download]'); if (!button) return;
     const id = button.dataset.qrToggle || button.dataset.qrDownload; const code = qrCodes.find((item) => item.id === id); if (!code) return;
     button.disabled = true;
@@ -1853,11 +1872,11 @@
   function artPanel(p) {
     const variants = p.art?.variants || [];
     const selected = p.art?.selected || '';
-    const g = prospecting.gemini || { configured: false };
+    const g = prospecting.openai || { configured: false };
     const thumbs = `<button type="button" class="art-thumb ${selected ? '' : 'selected'}" data-pa="art-select" data-pid="${esc(p.id)}" data-vid="" aria-pressed="${!selected}" title="Category colors, no AI art">Classic</button>${variants.map((v, i) => `<span class="art-thumb ${v.id === selected ? 'selected' : ''}"><button type="button" data-pa="art-select" data-pid="${esc(p.id)}" data-vid="${esc(v.id)}" aria-label="Select generated version ${i + 1}" aria-pressed="${v.id === selected}" style="width:100%;height:100%;border:0;background:none;cursor:pointer;"><img data-art-vid="${esc(v.id)}" data-pid="${esc(p.id)}" alt="Generated background ${i + 1}" /></button><button type="button" class="art-del" data-pa="art-del" data-pid="${esc(p.id)}" data-vid="${esc(v.id)}" aria-label="Delete generated version ${i + 1}" title="Delete this art">×</button></span>`).join('')}`;
     const gen = g.configured
-      ? `<div class="art-gen"><label style="width:100%;">AI background prompt (editable)<textarea data-art-prompt="${esc(p.id)}" maxlength="6000" placeholder="Loading suggested prompt…" ${artPromptDrafts.has(p.id) ? '' : 'disabled'}>${esc(artPromptDrafts.get(p.id) ?? '')}</textarea></label><button class="btn btn-sm btn-primary" data-pa="art-gen" data-pid="${esc(p.id)}" ${artPromptDrafts.has(p.id) ? '' : 'disabled'}>Generate new ad version</button>${variants.find((v) => v.id === selected)?.prompt ? `<button class="btn btn-sm" data-pa="art-use-prompt" data-pid="${esc(p.id)}">Use selected version's prompt</button>` : ''}<span class="t">Uses Gemini; billing or quota may apply. Generated versions do not replace the current selection.</span></div>`
-      : `<p class="t" style="margin-top:6px;">AI banner art is off — add <b>GEMINI_API_KEY</b> to turn it on.</p>`;
+      ? `<div class="art-gen"><label style="width:100%;">AI background prompt (editable)<textarea data-art-prompt="${esc(p.id)}" maxlength="6000" placeholder="Loading suggested prompt…" ${artPromptDrafts.has(p.id) ? '' : 'disabled'}>${esc(artPromptDrafts.get(p.id) ?? '')}</textarea></label><button class="btn btn-sm btn-primary" data-pa="art-gen" data-pid="${esc(p.id)}" ${artPromptDrafts.has(p.id) ? '' : 'disabled'}>Generate new ad version</button>${variants.find((v) => v.id === selected)?.prompt ? `<button class="btn btn-sm" data-pa="art-use-prompt" data-pid="${esc(p.id)}">Use selected version's prompt</button>` : ''}<span class="t">Uses OpenAI image generation; API charges apply. Generated versions do not replace the current selection.</span></div>`
+      : `<p class="t" style="margin-top:6px;">AI banner art is off — add <b>OPENAI_API_KEY</b> to turn it on.</p>`;
     return `<h4 style="margin-top:14px;">Ad versions (${variants.length}/${g.maxVariants || 6})</h4><div class="art-row">${thumbs}</div>${gen}`;
   }
   const artBlobCache = new Map();

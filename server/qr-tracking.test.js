@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const { mkdtempSync, rmSync, readFileSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { spawn } = require('node:child_process');
+const { DatabaseSync } = require('node:sqlite');
 const path = require('node:path');
 const vm = require('node:vm');
 const QRCode = require('qrcode');
@@ -27,6 +28,91 @@ async function start(dataDir) {
 async function stop(child) {
   if (child.exitCode === null) await new Promise((resolve) => { child.once('exit', resolve); child.kill('SIGTERM'); });
 }
+
+test('QR form refreshes after submission even after the event currentTarget is cleared', async () => {
+  const html = readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+  const start = html.indexOf("  $('#qrCreate').addEventListener('submit'");
+  const end = html.indexOf("  $('#qrList').addEventListener('toggle'", start);
+  assert.ok(start >= 0 && end > start);
+  const button = { disabled: false };
+  const form = { resetCount: 0, reset() { this.resetCount++; }, querySelector: () => button };
+  const event = { currentTarget: form, preventDefault() {} };
+  let handler, refreshed = false, message = '';
+  const context = {
+    $: () => ({ addEventListener: (type, callback) => { handler = callback; } }),
+    FormData: class { constructor() { return [['slug', 'test']]; } },
+    api: async () => { event.currentTarget = null; },
+    loadQr: async () => { refreshed = true; },
+    toast: (value) => { message = value; },
+  };
+  vm.runInNewContext(html.slice(start, end), context);
+  await handler(event);
+  assert.equal(form.resetCount, 1);
+  assert.equal(refreshed, true);
+  assert.equal(message, 'QR code created');
+  assert.equal(button.disabled, false);
+});
+
+test('QR codes can be created without campaigns and matched later', async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'kwigz-qr-match-'));
+  let instance;
+  try {
+    instance = await start(dataDir);
+    const admin = (pathname, options = {}) => fetch(`${instance.base}${pathname}`, { ...options, headers: { Authorization: `Bearer ${password}`, 'Content-Type': 'application/json' } });
+    const response = await admin('/api/qr/codes', { method: 'POST', body: JSON.stringify({ slug: 'Breezy Test!', destination: 'https://example.com' }) });
+    assert.equal(response.status, 201);
+    const id = (await response.json()).id;
+    let codes = (await (await admin('/api/qr/codes')).json()).codes;
+    assert.equal(codes[0].slug, 'breezy-test');
+    assert.equal(codes[0].advertiser, 'Breezy Test!');
+    assert.equal(codes[0].machine_id, '');
+    await fetch(`${instance.base}/go/breezy-test`, { redirect: 'manual' });
+    const patch = (body) => admin(`/api/qr/codes/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    assert.equal((await patch({ machineId: 'unknown' })).status, 400);
+    assert.equal((await patch({ categoryId: 'unknown' })).status, 400);
+    assert.equal((await patch({ advertiser: 'Breezy Ink', machineId: 'cousins-wappapello', categoryId: 'tattoo' })).status, 200);
+    await stop(instance.child);
+    instance = await start(dataDir);
+    codes = (await (await admin('/api/qr/codes')).json()).codes;
+    assert.equal(codes[0].advertiser, 'Breezy Ink');
+    assert.equal(codes[0].machine_id, 'cousins-wappapello');
+    assert.equal(codes[0].category_id, 'tattoo');
+    assert.equal(codes[0].scans, 1);
+    assert.equal((await fetch(`${instance.base}/go/breezy-test`, { redirect: 'manual' })).status, 302);
+  } finally {
+    if (instance) await stop(instance.child);
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('existing QR databases keep their links and scans when matching is added', async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'kwigz-qr-legacy-'));
+  const database = new DatabaseSync(path.join(dataDir, 'qr-tracking.sqlite'));
+  database.exec(`
+    CREATE TABLE codes (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, campaign_id TEXT NOT NULL, machine_id TEXT NOT NULL, advertiser TEXT NOT NULL, destination TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE scans (id INTEGER PRIMARY KEY AUTOINCREMENT, code_id TEXT NOT NULL REFERENCES codes(id), scanned_at TEXT NOT NULL, device TEXT NOT NULL);
+    INSERT INTO codes VALUES ('abc-123', 'breezy-cousins', 'campaign-1', 'cousins-wappapello', 'Breezy Ink', 'https://example.com/', 1, '2026-01-01T00:00:00.000Z');
+    INSERT INTO scans (code_id, scanned_at, device) VALUES ('abc-123', '2026-01-01T00:00:00.000Z', 'iOS');
+  `);
+  database.close();
+  let instance;
+  try {
+    instance = await start(dataDir);
+    const admin = (pathname, options = {}) => fetch(`${instance.base}${pathname}`, { ...options, headers: { Authorization: `Bearer ${password}`, 'Content-Type': 'application/json' } });
+    let codes = (await (await admin('/api/qr/codes')).json()).codes;
+    assert.equal(codes[0].slug, 'breezy-cousins');
+    assert.equal(codes[0].scans, 1);
+    assert.equal(codes[0].category_id, '');
+    assert.equal((await admin('/api/qr/codes/abc-123', { method: 'PATCH', body: JSON.stringify({ categoryId: 'tattoo' }) })).status, 200);
+    codes = (await (await admin('/api/qr/codes')).json()).codes;
+    assert.equal(codes[0].category_id, 'tattoo');
+    assert.equal(codes[0].scans, 1);
+    assert.equal((await fetch(`${instance.base}/go/breezy-cousins`, { redirect: 'manual' })).headers.get('location'), 'https://example.com/');
+  } finally {
+    if (instance) await stop(instance.child);
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
 
 test('Node QR tracking keeps machine-specific codes, counts, and destinations across restarts', async () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'kwigz-qr-'));

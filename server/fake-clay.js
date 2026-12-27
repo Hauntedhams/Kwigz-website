@@ -1,9 +1,9 @@
-// Test double for the Clay Public API (+ a tiny fake Gemini image endpoint). Used by
+// Test double for the Clay Public API and image-generation endpoints. Used by
 // leads-server.test.js and for local UI work:
 //
 //   node server/fake-clay.js            # prints the base URLs
 //   CLAY_API_KEY=test-clay-key CLAY_API_BASE=http://127.0.0.1:<port> \
-//   GEMINI_API_KEY=test-gemini-key GEMINI_API_BASE=http://127.0.0.1:<port>/v1beta node server/leads-server.js
+//   OPENAI_API_KEY=test-openai-key OPENAI_API_BASE=http://127.0.0.1:<port>/v1 node server/leads-server.js
 //
 // Returns canned Phoenix businesses, decision-makers, enrichment and emails. No network.
 
@@ -52,6 +52,10 @@ function startFakeClay({ port = 0, pollsBeforeComplete = 1, geminiQuota = null }
       const body = raw ? JSON.parse(raw) : {};
       calls.push({ method: req.method, path: url.pathname, body });
       if (url.pathname === '/logo.png') { res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(PNG_1x1); }
+      if (['/v1/images/generations', '/v1/images/edits'].includes(url.pathname) && req.method === 'POST') {
+        if (req.headers.authorization !== 'Bearer test-openai-key') return json(401, { error: { message: 'Invalid API key' } });
+        return json(200, { data: [{ b64_json: ART_PNG.toString('base64') }], model: body.model });
+      }
       // Fake Gemini Interactions API (image generation). Models containing "missing" 404 so the client's fallback is exercised.
       if (url.pathname === '/v1beta/interactions' && req.method === 'POST') {
         if (req.headers['x-goog-api-key'] !== 'test-gemini-key') return json(401, { error: { code: 401, message: 'API key not valid', status: 'UNAUTHENTICATED' } });
@@ -106,5 +110,5 @@ function startFakeClay({ port = 0, pollsBeforeComplete = 1, geminiQuota = null }
 module.exports = { startFakeClay, COMPANIES, PEOPLE, EMAILS, ART_PNG };
 
 if (require.main === module) {
-  startFakeClay({ port: Number(process.env.PORT) || 0 }).then(({ base }) => console.log(`Fake Clay API at ${base}  (CLAY_API_KEY=test-clay-key CLAY_API_BASE=${base} GEMINI_API_KEY=test-gemini-key GEMINI_API_BASE=${base}/v1beta)`));
+  startFakeClay({ port: Number(process.env.PORT) || 0 }).then(({ base }) => console.log(`Fake Clay API at ${base}  (CLAY_API_KEY=test-clay-key CLAY_API_BASE=${base} OPENAI_API_KEY=test-openai-key OPENAI_API_BASE=${base}/v1)`));
 }

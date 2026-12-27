@@ -139,8 +139,8 @@ Password-protected, single-page, no build step. Four pages:
 - **Import** — a step-by-step import page: what the list is (advertisers or
   machine locations), category + machine, file or paste, column check, import.
   Past imports are listed underneath. See *Import a list* below.
-- **QR Analytics** — create a unique code for a campaign and its machine,
-  download a PNG, update its destination, disable or re-enable it, and view
+- **QR Analytics** — create a unique code, match it to an advertiser, machine
+   and business type, download a PNG, update its destination, disable or re-enable it, and view
    recorded scans by advertiser, code, day, device, and UTC hour/day of week.
    Location is not currently available.
 
@@ -153,11 +153,13 @@ production and make sure `DATA_DIR` is on a persistent disk. Render's Blueprint
 specifies both; verify the live service uses that configuration. GitHub Pages
 alone cannot serve these redirects or store scan data.
 
-In **Admin → QR Analytics**, select a campaign, enter a link name and destination,
-and download the PNG. The link looks like `https://kwigz.com/go/breezy-cousins`.
-Each code is permanently tied to the selected campaign's machine; make separate
-codes for different machines or ads. A link name cannot be reused, even if its
-code is disabled. A destination can be changed without replacing the QR image.
+In **Admin → QR Analytics**, enter a link name and destination, then download the
+PNG. A link like `Breezy Cousins` becomes `https://kwigz.com/go/breezy-cousins`.
+Use **Match to** to assign or change its advertiser, machine, and business type;
+no campaign is required. Make separate codes for different machines or ads.
+Changing a match does not split existing scan history: all scans stay with the
+code. A link name cannot be reused, even if its code is disabled. A destination
+can be changed without replacing the QR image.
 
 Before printing, deploy the server to the final domain and scan a test PNG on a
 phone. Verify its redirect and scan count, edit the destination and test again,
@@ -387,11 +389,11 @@ Nothing is sent automatically: there is no email/SMS provider wired up yet, so
 every message goes out from your own accounts. The public preview pages expose
 only the business name, tagline, phone and the machine — never contact details.
 
-### AI banner art (Gemini, optional)
+### AI banner art (OpenAI, optional)
 
-Under a lead's ad previews, **Generate new ad version** asks Google's Gemini
+Under a lead's ad previews, **Generate new ad version** asks an OpenAI GPT Image
 image model to paint a background. Edit the complete suggested prompt before
-generating; the business's logo may be sent to Gemini as a colour reference.
+generating; the business's PNG, JPEG or WebP logo may be sent to OpenAI as a colour reference.
 The model is asked to paint no text or logos: the site draws the business name,
 phone, logo and call-to-action on top. Verify the resulting artwork and details
 before sharing. The Classic design is available without AI. Each generated
@@ -404,17 +406,18 @@ immutable image snapshots. Prompt edits are kept in the current browser session;
 the submitted prompt is stored with its generated version and can be restored
 with **Use selected version's prompt**.
 
-Setup: create a key at <https://aistudio.google.com/apikey> and set
-`GEMINI_API_KEY` on Render (the Blueprint prompts for it) or in `.env`. Check
-[Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) and your account
-quotas before generating: image generation may require billing.
-`GEMINI_IMAGE_MODEL` overrides the default model
-(`gemini-nano-banana-2.1`); if that model isn't available to your key the client
-falls back through `gemini-3.1-flash-image` and `gemini-2.5-flash-image`.
+Setup: create an API key in the [OpenAI developer platform](https://platform.openai.com/api-keys)
+and set `OPENAI_API_KEY` on Render or in `.env`. Keep it server-side and never
+commit or share it in chat. OpenAI API billing is separate from ChatGPT
+subscriptions; check [API pricing](https://developers.openai.com/api/docs/pricing/)
+and usage limits before generating. API organization verification may be required.
+The default model is `gpt-image-2.6-sunburst` at medium quality, generating a
+1440×592 PNG. `OPENAI_IMAGE_MODEL` can override the model with one that supports
+these image API settings. Existing Gemini-generated versions remain available.
 
 To develop without spending credits: `npm run fake-clay` in one terminal (it also
-fakes Gemini), then
-`CLAY_API_KEY=test-clay-key CLAY_API_BASE=http://127.0.0.1:<port> GEMINI_API_KEY=test-gemini-key GEMINI_API_BASE=http://127.0.0.1:<port>/v1beta npm run dev`.
+fakes OpenAI), then
+`CLAY_API_KEY=test-clay-key CLAY_API_BASE=http://127.0.0.1:<port> OPENAI_API_KEY=test-openai-key OPENAI_API_BASE=http://127.0.0.1:<port>/v1 npm run dev`.
 
 ## Payments & recurring billing (Stripe)
 
