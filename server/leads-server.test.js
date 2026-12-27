@@ -120,7 +120,7 @@ test('campaign modal clears hidden identity for add, booking, applications, and 
   const end = html.indexOf("  $('#campaignCancel').addEventListener", start);
   assert.ok(start >= 0 && end > start);
   const fields = {};
-  for (const name of ['id', 'leadId', 'business', 'start', 'end', 'estPlays']) {
+  for (const name of ['id', 'leadId', 'business', 'budget', 'units', 'start', 'end', 'estPlays']) {
     let value = '';
     let defaultValue = '';
     const hidden = ['id', 'leadId'].includes(name);
@@ -143,7 +143,8 @@ test('campaign modal clears hidden identity for add, booking, applications, and 
       reset: () => Object.values(fields).forEach((field) => field.reset()),
     },
     $: (selector) => (nodes[selector] ||= {}),
-    ADS: { machines: [{ id: 'machine' }], categories: [{ id: 'category' }], budgets: [{ amount: 200 }], approvalDays: 3, campaignDays: 30 },
+    ADS: { machines: [{ id: 'machine' }], categories: [{ id: 'category' }], budgets: [{ amount: 100, units: 1 }, { amount: 200, units: 2 }], approvalDays: 3, campaignDays: 30 },
+    budgetByAmount: (amount) => [{ amount: 100, units: 1 }, { amount: 200, units: 2 }].find((budget) => budget.amount === Number(amount)),
     todayISO: '2099-01-01',
     addDays: (date) => date,
     recalcModal: () => {},
@@ -165,6 +166,12 @@ test('campaign modal clears hidden identity for add, booking, applications, and 
   open(existing, { isEdit: true });
   open(existing);
   assert.equal(fields.id.value, '', 'only explicit edit mode may retain a campaign ID');
+  open({ ...existing, budget: 500, units: 1 }, { isEdit: true });
+  assert.equal(fields.budget.value, '500', 'editing preserves the existing price');
+  open({ ...existing, budget: 500, units: 1 });
+  assert.equal(fields.budget.value, '100', 'a new renewal uses the current price for the original slot count');
+  open({ budget: 150, units: 2 });
+  assert.equal(fields.budget.value, '200', 'an old application uses the current price for its slot count');
 });
 
 test('outcome filters match independently of outreach history', () => {
@@ -263,6 +270,120 @@ async function stop(child) {
   await new Promise(resolve => { child.once('exit', resolve); child.kill('SIGTERM'); });
 }
 
+test('business revenue scenarios calculate vape payouts and additional drink sales', () => {
+  const source = readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+  const start = source.indexOf('const BUSINESS_ACTIVITY_LEVELS =');
+  const end = source.indexOf('// === Qualifier wizard', start);
+  assert.ok(start >= 0 && end > start);
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(source.slice(start, end), context);
+  const slow = context.businessRevenueScenario(0);
+  assert.deepEqual({ sales: slow.sales, payout: slow.payout, drinksMin: slow.drinksMin, drinksMax: slow.drinksMax, revenueMin: slow.revenueMin, revenueMax: slow.revenueMax }, { sales: 60, payout: 360, drinksMin: 120, drinksMax: 180, revenueMin: 840, revenueMax: 1260 });
+  const packed = context.businessRevenueScenario(3);
+  assert.deepEqual({ sales: packed.sales, payout: packed.payout, drinksMin: packed.drinksMin, drinksMax: packed.drinksMax, revenueMin: packed.revenueMin, revenueMax: packed.revenueMax }, { sales: 600, payout: 3600, drinksMin: 1200, drinksMax: 1800, revenueMin: 8400, revenueMax: 12600 });
+});
+
+test('advertiser revenue scenarios use an explicit customer value and conversion assumption', () => {
+  const source = readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+  const start = source.indexOf('function advertiserRevenueScenario(');
+  const end = source.indexOf('// === Qualifier wizard', start);
+  assert.ok(start >= 0 && end > start);
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(source.slice(start, end), context);
+  assert.deepEqual(Array.from(context.advertiserRevenueScenario([5, 10], 20, 200)), [200, 400]);
+  assert.deepEqual(Array.from(context.advertiserRevenueScenario([5, 10], 20, 2500)), [2500, 5000]);
+  for (const [conversion, value] of [['', 200], [20, ''], [101, 200], [-1, 200], [20, -1], [20, 'bad']]) {
+    assert.equal(context.advertiserRevenueScenario([5, 10], conversion, value), null);
+  }
+});
+
+test('homepage shows machine benefits before the qualification section', () => {
+  const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const styles = readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+  const benefits = html.indexOf('<section class="funnel-hero"');
+  const qualifier = html.indexOf('<section class="section qualify-section" id="qualify">');
+  assert.ok(benefits >= 0 && qualifier > benefits);
+  assert.match(html.slice(benefits, qualifier), /href="#qualify"/);
+  assert.match(html.slice(benefits, html.indexOf('</section>', benefits)), /<ul class="benefit-list">/);
+  assert.match(styles, /\.benefit-list\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
+  assert.match(styles, /\.funnel-hero\s*\{\s*padding:\s*120px 0 90px;\s*align-items:\s*flex-end;/);
+});
+
+test('advertiser plan labels revenue and leads as estimates and explains its assumptions', () => {
+  const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /Estimated monthly revenue/);
+  assert.match(html, /estimated leads \/ month/);
+  assert.doesNotMatch(html, /Scenario only, not a forecast or guaranteed result/);
+  assert.match(html, /starting conversion is hypothetical, not measured Kwigz performance/);
+  assert.match(html, /Results may be zero and revenue is not profit/);
+  const examplesEnd = html.indexOf('</section>', html.indexOf('<section class="ad-examples"'));
+  assert.ok(examplesEnd > 0);
+  for (const text of ['Revenue is estimated leads', 'id="planSourceNote"', 'id="planSourceLink"', 'id="budgetNote"']) {
+    assert.ok(html.indexOf(text) > examplesEnd, `${text} must follow the ad examples`);
+  }
+});
+
+test('advertiser plan slider scales leads and price with the selected slots', () => {
+  const config = { window: {} };
+  vm.runInNewContext(readFileSync(path.join(__dirname, '..', 'ads-config.js'), 'utf8'), config);
+  const source = readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+  const start = source.indexOf('    // Step 3: sliding-scale plan');
+  const end = source.indexOf('    // Step 4: summary', start);
+  assert.ok(start >= 0 && end > start);
+  const elements = {};
+  const getElement = (id) => (elements[id] ||= {
+    textContent: '', value: '', handlers: {}, style: { setProperty() {} }, setAttribute() {}, removeAttribute() {},
+    addEventListener(type, handler) { this.handlers[type] = handler; },
+  });
+  const answers = { categoryId: 'tattoo' };
+  let summary;
+  const context = {
+    document: { getElementById: getElement }, ADS: config.window.KWIGZ_ADS, answers,
+    money: (amount) => `$${amount}`, fmt: (value) => String(Math.round(value)),
+    estimateMonthlyPlays: (machine, units) => units * 3000,
+    advertiserRevenueScenario: (leads, conversion, value) => conversion === '' || value === '' ? null : leads.map((count) => count * Number(conversion) / 100 * Number(value)),
+    renderSummary: (machine, budget) => { summary = budget; }, showStep() {},
+  };
+  getElement('planConversion').value = '20';
+  vm.runInNewContext(`${source.slice(start, end)}\nrenderBudgets({ id: 'test', name: 'Test', city: 'Phoenix, AZ', adHoursPerDay: 14 });`, context);
+  const slider = getElement('planRange');
+  for (const [slots, leads, price] of [[1, '5–10', '$100'], [3, '15–30', '$300'], [5, '25–50', '$500']]) {
+    slider.value = String(slots);
+    slider.handlers.input();
+    assert.equal(getElement('planLeads').textContent, leads);
+    assert.equal(getElement('planAmount').textContent, price);
+    assert.equal(getElement('planRevenue').textContent, `$${slots * 200}–$${slots * 400}`);
+    assert.equal(getElement('planUnits').textContent, `${slots} advertising slot${slots === 1 ? '' : 's'}`);
+    getElement('planContinue').handlers.click();
+    assert.equal(summary.amount, slots * 100);
+    assert.equal(answers.units, slots);
+  }
+  answers.categoryId = 'dui';
+  vm.runInContext("renderBudgets({ id: 'arizona', city: 'Phoenix, AZ', name: 'Test', adHoursPerDay: 14 })", context);
+  assert.equal(getElement('planCustomerValue').value, '2500');
+  assert.equal(getElement('planSourceLink').hidden, false);
+  vm.runInContext("renderBudgets({ id: 'missouri', city: 'Wappapello, MO', name: 'Test', adHoursPerDay: 14 })", context);
+  assert.equal(getElement('planCustomerValue').value, '');
+  assert.equal(getElement('planSourceLink').hidden, true);
+  assert.equal(getElement('planRevenue').textContent, 'Enter valid assumptions');
+  getElement('planCustomerValue').value = '500';
+  getElement('planCustomerValue').handlers.input();
+  assert.notEqual(getElement('planRevenue').textContent, 'Enter valid assumptions');
+  for (const [category, expected] of [['barber', 40], ['hvac', 350], ['plumbing', 341], ['roofing', 1177], ['medspa', 435], ['dentist', 449]]) {
+    answers.categoryId = category;
+    vm.runInContext("renderBudgets({ id: 'arizona', city: 'Phoenix, AZ', name: 'Test', adHoursPerDay: 14 })", context);
+    assert.equal(getElement('planCustomerValue').value, String(expected), category);
+    assert.equal(getElement('planSourceLink').hidden, false, category);
+    assert.equal(getElement('planSourceLink').href, config.window.KWIGZ_ADS.revenueExamples[category].sourceUrl, category);
+    assert.notEqual(getElement('planRevenue').textContent, 'Enter valid assumptions', category);
+  }
+  answers.categoryId = 'insurance';
+  vm.runInContext("renderBudgets({ id: 'arizona', city: 'Phoenix, AZ', name: 'Test', adHoursPerDay: 14 })", context);
+  assert.equal(getElement('planCustomerValue').value, '', 'unresearched categories must not inherit another category\'s value');
+});
+
 test('campaign pricing assigns 1–5 slots and estimates a 33-slot rotation', async () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'kwigz-pricing-'));
   let instance;
@@ -270,12 +391,12 @@ test('campaign pricing assigns 1–5 slots and estimates a 33-slot rotation', as
     instance = await start(dataDir);
     const config = { window: {} };
     vm.runInNewContext(readFileSync(path.join(__dirname, '..', 'ads-config.js'), 'utf8'), config);
-    assert.deepEqual(Array.from(config.window.KWIGZ_ADS.budgets, (b) => b.amount), [75, 150, 225, 300, 375, 500]);
+    assert.deepEqual(Array.from(config.window.KWIGZ_ADS.budgets, (b) => b.amount), [100, 200, 300, 400, 500]);
     assert.equal(config.window.KWIGZ_ADS.maxUnits, 33);
     assert.deepEqual(Array.from(config.window.KWIGZ_ADS.estimatedLeadsPerSlot), [5, 10]);
     assert.equal(config.window.KWIGZ_ADS.potentialImpressionsPerSlot, 10000);
     for (const [budget, units, estPlays, categoryId] of [
-      [75, 1, 3055, 'tattoo'], [150, 2, 6109, 'hvac'], [225, 3, 9164, 'bail'], [300, 4, 12218, 'dui'], [375, 5, 15273, 'dui'], [500, 1, 3055, 'dui'],
+      [100, 1, 3055, 'tattoo'], [200, 2, 6109, 'hvac'], [300, 3, 9164, 'bail'], [400, 4, 12218, 'dui'], [500, 5, 15273, 'dui'],
     ]) {
       const response = await fetch(`${instance.base}/api/campaigns`, {
         method: 'POST',
@@ -302,7 +423,9 @@ test('slot capacity accounts for overlapping dates and preserves existing plans'
   let instance;
   try {
     const legacy = { id: 'legacy', machineId: 'cousins-wappapello', categoryId: 'tattoo', business: 'Legacy', budget: 300, units: 1, estPlays: 5000, start: '2099-01-01', end: '2099-01-30', status: 'pending' };
-    writeFileSync(path.join(dataDir, 'campaigns.json'), JSON.stringify([legacy]));
+    const oldPrice = { ...legacy, id: 'legacy-old-price', machineId: 'chopper-johns-phoenix', budget: 75 };
+    const oldExclusive = { ...legacy, id: 'legacy-exclusive', machineId: 'chopper-johns-phoenix', budget: 500 };
+    writeFileSync(path.join(dataDir, 'campaigns.json'), JSON.stringify([legacy, oldPrice, oldExclusive]));
     instance = await start(dataDir);
     const request = (url, method, data) => fetch(instance.base + url, {
       method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${password}` },
@@ -311,7 +434,14 @@ test('slot capacity accounts for overlapping dates and preserves existing plans'
     const updated = await request('/api/campaigns/legacy', 'PATCH', { notes: 'Keep existing allocation' });
     assert.equal(updated.status, 200);
     assert.equal((await updated.json()).campaign.units, 1);
-    const base = { machineId: legacy.machineId, categoryId: 'tattoo', business: 'Test', budget: 300, start: legacy.start, end: legacy.end };
+    for (const [id, price] of [['legacy-old-price', 75], ['legacy-exclusive', 500]]) {
+      const response = await request(`/api/campaigns/${id}`, 'PATCH', { notes: 'Keep existing plan' });
+      assert.equal(response.status, 200);
+      const campaign = (await response.json()).campaign;
+      assert.equal(campaign.budget, price);
+      assert.equal(campaign.units, 1);
+    }
+    const base = { machineId: legacy.machineId, categoryId: 'tattoo', business: 'Test', budget: 400, start: legacy.start, end: legacy.end };
     for (let i = 0; i < 8; i++) {
       assert.equal((await request('/api/campaigns', 'POST', base)).status, 201);
     }
@@ -320,7 +450,7 @@ test('slot capacity accounts for overlapping dates and preserves existing plans'
     assert.equal(machine.usedUnits, 33);
     assert.equal(machine.counts.tattoo, 9);
     assert.equal((await request('/api/campaigns', 'POST', { ...base, budget: 75 })).status, 400);
-    assert.equal((await request('/api/campaigns/legacy', 'PATCH', { budget: 375 })).status, 400);
+    assert.equal((await request('/api/campaigns/legacy', 'PATCH', { budget: 500 })).status, 400);
     assert.equal((await request('/api/campaigns', 'POST', { ...base, start: '2099-01-31', end: '2099-02-28' })).status, 201);
   } finally {
     if (instance) await stop(instance.child);
@@ -572,7 +702,7 @@ test('production API protects private files and persists valid leads and campaig
       body: data === undefined ? undefined : JSON.stringify(data),
     });
     assert.equal((await request('/healthz')).status, 200);
-    for (const file of ['/', '/about.html', '/icons.svg', '/admin', '/ad-examples/tattoo-banner.jpg', '/ad-examples/tattoo-machine.jpg', '/ad-examples/alcock-law.jpg', '/ad-examples/rideout-law.png', '/ad-examples/doran-justice.jpg']) assert.equal((await request(file)).status, 200);
+    for (const file of ['/', '/about.html', '/icons.svg', '/admin', '/IMG_1200.jpeg', '/Purple%20Ad%20Banner%20on%20Vape%20Vending%20Machine.png', '/ad-examples/tattoo-banner.jpg', '/ad-examples/tattoo-machine.jpg', '/ad-examples/alcock-law.jpg', '/ad-examples/rideout-law.png', '/ad-examples/doran-justice.jpg']) assert.equal((await request(file)).status, 200);
     for (const file of ['/.git/config', '/.env', '/server/leads-server.js', '/server/data/leads.jsonl', '/package.json']) {
       assert.equal((await request(file)).status, 404, file);
     }
@@ -602,7 +732,7 @@ test('production API protects private files and persists valid leads and campaig
     assert.equal((await request(`/api/leads/${leadId}`, { auth: true, method: 'PATCH', data: { status: 'contacted', notes: 'Follow up' } })).status, 200);
     const campaign = {
       machineId: 'chopper-johns-phoenix', categoryId: 'dui', business: 'Test business',
-      budget: 500, units: 999, start: '2099-01-01', end: '2099-01-30',
+      budget: 100, units: 999, start: '2099-01-01', end: '2099-01-30',
       status: 'pending', paymentStatus: 'unpaid', creativeStatus: 'pending',
     };
     for (const changes of [{ start: '2099-02-30' }, { budget: 1 }, { budget: 180 }, { budget: 600 }, { machineId: 'unknown' }, { categoryId: 'unknown' }]) {
@@ -684,7 +814,7 @@ test('stripe payment links, signed webhooks, and billing shutdown', async () => 
     const info = await (await request('/api/campaigns', { auth: true })).json();
     assert.deepEqual(info.stripe, { enabled: true, mode: 'test', webhook: true });
 
-    const base = { machineId: 'chopper-johns-phoenix', business: 'Desert Ink', contactName: 'Sam', budget: 300, start: '2099-01-01', end: '2099-01-30' };
+    const base = { machineId: 'chopper-johns-phoenix', business: 'Desert Ink', contactName: 'Sam', budget: 400, start: '2099-01-01', end: '2099-01-30' };
     const noEmail = (await (await request('/api/campaigns', { method: 'POST', auth: true, data: { ...base, categoryId: 'tattoo' } })).json()).campaign;
     assert.equal((await request(`/api/campaigns/${noEmail.id}/payment-link`, { method: 'POST', auth: true })).status, 400);
     assert.equal((await request(`/api/campaigns/${noEmail.id}/payment-link`, { method: 'POST' })).status, 401);
@@ -696,14 +826,14 @@ test('stripe payment links, signed webhooks, and billing shutdown', async () => 
     assert.equal(link.mode, 'test');
     assert.equal(link.url, `https://buy.stripe.com/test_mock?client_reference_id=${c.id}&prefilled_email=sam%40example.com`);
     assert.match(link.email.subject, /HVAC at Chopper John's/);
-    assert.ok(link.email.body.includes(link.url) && link.email.body.includes('$300/month') && link.email.body.includes('Hi Sam'));
+    assert.ok(link.email.body.includes(link.url) && link.email.body.includes('$400/month') && link.email.body.includes('Hi Sam'));
     assert.ok(link.email.body.includes('ASAP') && !/business days/.test(link.email.body));
     assert.equal(c.units, 4);
     assert.equal(c.estPlays, 12218);
     assert.ok(link.email.body.includes('4 15-second banner slots') && link.email.body.includes('12,218'));
     const priceCall = mock.calls.find((x) => x.path === '/prices');
     assert.equal(priceCall.auth, 'Bearer sk_test_mock');
-    assert.equal(priceCall.params.unit_amount, '30000');
+    assert.equal(priceCall.params.unit_amount, '40000');
     assert.equal(priceCall.params['recurring[interval]'], 'month');
     const linkCall = mock.calls.find((x) => x.path === '/payment_links');
     assert.equal(linkCall.params['managed_payments[enabled]'], 'false');
@@ -914,7 +1044,7 @@ test('lead generation: Clay search → enrich → radius → contacts → emails
     assert.match(drafted.drafts.email.body, /^Hi Ryan,/);
     assert.ok(drafted.drafts.email.body.includes(drafted.previewUrl));
     assert.ok(drafted.drafts.email.body.includes('"DUI Defense"'));
-    assert.ok(drafted.drafts.sms.includes('$75/mo'));
+    assert.ok(drafted.drafts.sms.includes('$100/mo'));
     assert.ok(drafted.drafts.linkedin.note.length <= 300);
 
     // Public preview page + JSON + logo proxy need no auth and expose no contact data.
@@ -1314,13 +1444,13 @@ test('manual import: Google Maps rows become prospects, dedupe, drafts/mockup/ar
     assert.deepEqual(suzMerged.altEmails.map((a) => a.value), ['other@suzukilawoffices.com'], 'a second email for a known contact is kept as an extra');
 
     // Machines board: dropping a lead on a machine books a campaign and marks the prospect won; dragging it off un-wins it.
-    const booked = await call('POST', '/api/campaigns', { machineId: 'cousins-wappapello', categoryId: 'dui', business: suzMerged.business, budget: 150, start: '2030-01-10', end: '2030-02-08', prospectId: suzMerged.id });
+    const booked = await call('POST', '/api/campaigns', { machineId: 'cousins-wappapello', categoryId: 'dui', business: suzMerged.business, budget: 200, start: '2030-01-10', end: '2030-02-08', prospectId: suzMerged.id });
     assert.equal(booked.status, 201, JSON.stringify(booked.data));
     assert.equal(booked.data.campaign.prospectId, suzMerged.id);
     let s3 = (await call('GET', '/api/prospects')).data.prospects.find((p) => p.id === suzMerged.id);
     assert.equal(s3.status, 'won');
     assert.equal(s3.campaignId, booked.data.campaign.id);
-    assert.equal((await call('POST', '/api/campaigns', { machineId: 'cousins-wappapello', categoryId: 'dui', business: 'Nova', budget: 150, start: '2030-01-20', end: '2030-02-01', prospectId: novaMerged.id })).status, 201, 'admin can double-book a category');
+    assert.equal((await call('POST', '/api/campaigns', { machineId: 'cousins-wappapello', categoryId: 'dui', business: 'Nova', budget: 200, start: '2030-01-20', end: '2030-02-01', prospectId: novaMerged.id })).status, 201, 'admin can double-book a category');
     const moved = await call('PATCH', `/api/campaigns/${booked.data.campaign.id}`, { machineId: 'chopper-johns-phoenix' });
     assert.equal(moved.status, 200);
     const off = await call('PATCH', `/api/campaigns/${booked.data.campaign.id}`, { status: 'cancelled' });

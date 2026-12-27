@@ -504,12 +504,20 @@ Machines, categories, budgets and the play formula live in
   `/admin` and their live campaign availability. The site must be connected to
   the same server and data directory as the admin; if the API is unavailable,
   only the configured machines are shown and availability needs confirmation.)
-- `slider` and `budgets[]` — self-service plans are $75 per slot, from
-  one slot at $75/month to five slots at $375/month. The $500 one-slot
-  option remains available for individually quoted exclusive campaigns.
+- `slider` and `budgets[]` — new plans are $100 per slot per month, from
+   one slot at $100/month to five slots at $500/month. Existing campaigns keep
+   their saved prices and slot counts; new renewals use the current slot pricing.
 - `estimatedLeadsPerSlot` — the planning range of 5–10 leads per slot per
   month is based on one slot's experience over approximately one month.
   Additional slots scale this estimate linearly; results are not guaranteed.
+- `revenueExamples` — editable service-price examples for tattoo shops, Arizona
+   DUI defense, barbering, HVAC, plumbing, roofing, med spas and cosmetic
+   dentistry, with links to their pricing references. These cover specific
+   services, not every customer or business. Other categories and locations
+   without a suitable example have no default value. The revenue scenario uses
+   the lead range, a user-editable value, and a user-editable conversion rate;
+   the initial 20% conversion is hypothetical, not measured Kwigz performance.
+   The result is gross illustrative revenue, not a forecast or profit.
 - `potentialImpressionsPerSlot` — the planning estimate starts at 10,000
   potential local impressions per slot per month and scales with slots. It is
   not a measurement of actual views or unique people and is not guaranteed.

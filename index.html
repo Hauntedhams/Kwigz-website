@@ -44,6 +44,46 @@
     </div>
   </aside>
 
+  <!-- MACHINE BENEFITS -->
+  <section class="funnel-hero" aria-labelledby="machine-benefits-title">
+    <div class="funnel-hero-bg" role="img" aria-label="KWIGZ vending machine installed in a bar"></div>
+    <div class="container funnel-hero-content">
+      <span class="hero-tag hero-tag-dark">Nicotine Vending Partnerships</span>
+      <h2 id="machine-benefits-title">We Put the Machine In.<br/><span>You Get Paid.</span></h2>
+      <p class="funnel-hero-sub">
+        KWIGZ installs age-verified vape &amp; nicotine pouch vending machines in bars, clubs, and casinos — at zero cost to you.
+      </p>
+      <div class="hero-cta hero-cta-top">
+        <a href="#qualify" class="btn btn-lg">See If You Qualify →</a>
+      </div>
+      <ul class="benefit-list">
+        <li>
+          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#package"></use></svg></span>
+          <div><strong>We provide the machine</strong><small>Installed free. No upfront cost, ever.</small></div>
+        </li>
+        <li>
+          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#refresh"></use></svg></span>
+          <div><strong>We handle inventory</strong><small>Stocked and restocked on our dime.</small></div>
+        </li>
+        <li>
+          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#wrench"></use></svg></span>
+          <div><strong>We cover maintenance &amp; labor</strong><small>Your staff never touches it.</small></div>
+        </li>
+        <li>
+          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#scales"></use></svg></span>
+          <div><strong>We carry legal compliance</strong><small>Licensing, insurance, 21+ ID checks — all on us.</small></div>
+        </li>
+        <li class="benefit-highlight">
+          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#banknote"></use></svg></span>
+          <div><strong>You get a cut of every sale</strong><small>Passive income, paid monthly.</small></div>
+        </li>
+      </ul>
+      <div class="hero-cta">
+        <a href="about.html" class="btn btn-lg btn-ghost">Learn More</a>
+      </div>
+    </div>
+  </section>
+
   <!-- QUALIFIER -->
   <section class="section qualify-section" id="qualify">
     <div class="container">
@@ -59,7 +99,7 @@
         <div class="q-step is-active" data-step="choose">
           <div class="path-grid">
             <button type="button" class="path-card" data-path="business">
-              <img class="path-image" src="yucca-installed-web.jpg" alt="" loading="lazy" />
+              <img class="path-image" src="IMG_1200.jpeg" alt="" loading="lazy" />
               <span class="path-content">
                 <span class="path-title">I'm a Business Owner</span>
                 <span class="path-description">I'm looking to add passive revenue at no extra cost to my business and keep customers happy.</span>
@@ -67,7 +107,7 @@
               </span>
             </button>
             <button type="button" class="path-card" data-path="advertiser">
-              <img class="path-image" src="ad-examples/tattoo-machine.jpg" alt="" loading="lazy" />
+              <img class="path-image" src="Purple%20Ad%20Banner%20on%20Vape%20Vending%20Machine.png" alt="" loading="lazy" />
               <span class="path-content">
                 <span class="path-title">I'm an Advertiser</span>
                 <span class="path-description">I'm looking to reach a local audience on KWIGZ machine screens.</span>
@@ -78,6 +118,26 @@
         </div>
 
         <!-- BUSINESS PATH -->
+        <div class="q-step" data-step="b-revenue">
+          <p class="q-count">Venue revenue scenario</p>
+          <h3 class="q-question">See what staying could be worth</h3>
+          <p class="q-help">Explore a scenario where customers can buy a vape at your venue and stay for another drink.</p>
+          <section class="venue-calculator" aria-label="Potential venue revenue scenario">
+            <div class="venue-level"><label for="venueActivity">Venue busyness</label><strong id="venueActivityLabel">Steady</strong></div>
+            <input type="range" id="venueActivity" min="0" max="3" step="1" value="1" aria-label="Venue busyness" />
+            <div class="venue-level-ends"><span>Slow</span><span>Packed</span></div>
+            <div class="venue-results" aria-live="polite">
+              <div><span>Potential additional drinks</span><strong id="venueDrinks">300–450</strong><small>drinks / month</small></div>
+              <div><span>Potential drink sales</span><strong id="venueDrinkRevenue">$2,100–$3,150</strong><small>gross revenue / month</small></div>
+              <div><span>Vape sales payout</span><strong id="venuePayout">$900</strong><small>at $6 per vape sold / month</small></div>
+            </div>
+            <p class="venue-assumption" id="venueAssumption"></p>
+            <p class="venue-assumption">Illustrative only, not a forecast or guaranteed result. Actual sales and customer behavior vary; drink revenue is not profit.</p>
+          </section>
+          <button type="button" class="btn btn-primary btn-full" id="venueContinue">Check eligibility</button>
+          <button type="button" class="q-back" data-back="choose">← Back</button>
+        </div>
+
         <div class="q-step" data-step="b1">
           <div class="q-progress"><span style="width:33%"></span></div>
           <p class="q-count">Question 1 of 3</p>
@@ -87,7 +147,7 @@
             <button type="button" class="q-opt" data-answer="yes" data-key="age21" data-next="b2" data-pass="true">Yes, I'm 21+</button>
             <button type="button" class="q-opt" data-answer="no" data-key="age21" data-next="b-fail" data-pass="false">No</button>
           </div>
-          <button type="button" class="q-back" data-back="choose">← Back</button>
+          <button type="button" class="q-back" data-back="b-revenue">← Back</button>
         </div>
 
         <div class="q-step" data-step="b2">
@@ -211,22 +271,21 @@
             </ul>
           </div>
           <div class="plan-slider" id="planSlider">
-            <div class="plan-price"><span id="planAmount">$75</span><small>/mo</small></div>
-            <input type="range" id="planRange" aria-label="Monthly advertising plan" />
+            <div class="plan-reach" aria-live="polite"><span>Estimated monthly revenue</span><strong id="planRevenue">—</strong><div class="plan-leads"><strong id="planLeads">5–10</strong> estimated leads / month</div></div>
+            <input type="range" id="planRange" aria-label="Number of advertising slots" />
             <div class="plan-ends"><span id="planMin"></span><span id="planMax"></span></div>
+            <div class="plan-selection"><strong id="planUnits">1 slot</strong><span class="plan-price"><span id="planAmount">$100</span> / month</span></div>
+            <div class="plan-assumptions">
+              <label for="planCustomerValue">Revenue per paying customer ($)<input type="number" id="planCustomerValue" min="0" max="10000000" step="0.01" inputmode="decimal" placeholder="Enter an amount" /></label>
+              <label for="planConversion">Leads becoming customers (%)<input type="number" id="planConversion" min="0" max="100" step="1" inputmode="decimal" value="20" /></label>
+            </div>
             <div class="plan-stats">
               <div><svg class="site-icon" aria-hidden="true"><use href="icons.svg#play"></use></svg><strong id="planPlays">—</strong><span>scheduled plays / month</span></div>
               <div><svg class="site-icon" aria-hidden="true"><use href="icons.svg#play"></use></svg><strong id="planDailyPlays">—</strong><span>scheduled plays / day</span></div>
               <div><svg class="site-icon" aria-hidden="true"><use href="icons.svg#eye"></use></svg><strong id="planImpressions">—</strong><span>potential local impressions / month</span></div>
-              <div><svg class="site-icon" aria-hidden="true"><use href="icons.svg#users"></use></svg><strong id="planLeads">—</strong><span>estimated leads / month</span></div>
             </div>
-            <button type="button" class="btn btn-primary plan-continue" id="planContinue">Continue with <span id="planContinueAmt"></span>/mo</button>
+            <button type="button" class="btn btn-primary plan-continue" id="planContinue">Continue</button>
           </div>
-          <div class="plan-exclusive">
-            <div><strong>Want full exclusivity and more plays?</strong><span>Lock out competitors in your category and get a heavier rotation.</span></div>
-            <button type="button" class="btn" id="callCard">Schedule a call</button>
-          </div>
-          <p class="q-fine" id="budgetNote"></p>
           <section class="ad-examples" aria-labelledby="adExamplesTitle">
             <div class="ad-examples-heading">
               <span class="section-tag">Creative inspiration</span>
@@ -240,6 +299,10 @@
               <figure><a href="ad-examples/doran-justice.jpg" target="_blank" rel="noopener" aria-label="View full-size legal services banner concept"><img src="ad-examples/doran-justice.jpg" alt="Example Doran Justice legal services banner design" width="1616" height="656" loading="lazy" /></a><figcaption>Legal services banner concept</figcaption></figure>
             </div>
           </section>
+          <p class="plan-scenario-note">Revenue is estimated leads × conversion × customer value. The lead range is based on one slot's experience over about one month; it assumes results scale with slots. The 20% starting conversion is hypothetical, not measured Kwigz performance. Results may be zero and revenue is not profit.</p>
+          <p class="plan-scenario-note" id="planSourceNote"></p>
+          <a class="plan-source" id="planSourceLink" target="_blank" rel="noopener noreferrer" hidden>View pricing reference</a>
+          <p class="q-fine" id="budgetNote"></p>
           <button type="button" class="q-back" data-back="a2">← Back</button>
         </div>
 
@@ -356,46 +419,6 @@
           <button type="button" class="q-back" data-back="a4">← Back</button>
         </div>
 
-      </div>
-    </div>
-  </section>
-
-  <!-- MACHINE BENEFITS -->
-  <section class="funnel-hero" aria-labelledby="machine-benefits-title">
-    <div class="funnel-hero-bg" role="img" aria-label="KWIGZ vending machine installed in a bar"></div>
-    <div class="container funnel-hero-content">
-      <span class="hero-tag hero-tag-dark">Nicotine Vending Partnerships</span>
-      <h2 id="machine-benefits-title">We Put the Machine In.<br/><span>You Get Paid.</span></h2>
-      <p class="funnel-hero-sub">
-        KWIGZ installs age-verified vape &amp; nicotine pouch vending machines in bars, clubs, and casinos — at zero cost to you.
-      </p>
-      <div class="hero-cta hero-cta-top">
-        <a href="#qualify" class="btn btn-lg">See If You Qualify →</a>
-      </div>
-      <ul class="benefit-list">
-        <li>
-          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#package"></use></svg></span>
-          <div><strong>We provide the machine</strong><small>Installed free. No upfront cost, ever.</small></div>
-        </li>
-        <li>
-          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#refresh"></use></svg></span>
-          <div><strong>We handle inventory</strong><small>Stocked and restocked on our dime.</small></div>
-        </li>
-        <li>
-          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#wrench"></use></svg></span>
-          <div><strong>We cover maintenance &amp; labor</strong><small>Your staff never touches it.</small></div>
-        </li>
-        <li>
-          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#scales"></use></svg></span>
-          <div><strong>We carry legal compliance</strong><small>Licensing, insurance, 21+ ID checks — all on us.</small></div>
-        </li>
-        <li class="benefit-highlight">
-          <span class="benefit-icon"><svg class="site-icon" aria-hidden="true" focusable="false"><use href="icons.svg#banknote"></use></svg></span>
-          <div><strong>You get a cut of every sale</strong><small>Passive income, paid monthly.</small></div>
-        </li>
-      </ul>
-      <div class="hero-cta">
-        <a href="about.html" class="btn btn-lg btn-ghost">Learn More</a>
       </div>
     </div>
   </section>

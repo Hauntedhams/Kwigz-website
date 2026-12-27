@@ -79,6 +79,27 @@ function isValidEmail(v) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 }
 
+const BUSINESS_ACTIVITY_LEVELS = [
+  { label: 'Slow', dailySales: 2 },
+  { label: 'Steady', dailySales: 5 },
+  { label: 'Busy', dailySales: 10 },
+  { label: 'Packed', dailySales: 20 },
+];
+
+function businessRevenueScenario(index) {
+  const level = BUSINESS_ACTIVITY_LEVELS[index] || BUSINESS_ACTIVITY_LEVELS[0];
+  const sales = level.dailySales * 30;
+  return { ...level, sales, payout: sales * 6, drinksMin: sales * 2, drinksMax: sales * 3, revenueMin: sales * 2 * 7, revenueMax: sales * 3 * 7 };
+}
+
+function advertiserRevenueScenario(leads, conversionPercent, customerValue) {
+  if (conversionPercent === '' || customerValue === '') return null;
+  const conversion = Number(conversionPercent);
+  const value = Number(customerValue);
+  if (!Number.isFinite(conversion) || conversion < 0 || conversion > 100 || !Number.isFinite(value) || value < 0 || value > 10000000) return null;
+  return leads.map((count) => count * conversion / 100 * value);
+}
+
 // === Qualifier wizard (home page) ===
 const qualifier = document.getElementById('qualifier');
 if (qualifier) {
@@ -93,7 +114,7 @@ if (qualifier) {
 
   // /advertiser and /business are standalone entry pages that skip the chooser.
   const pagePath = (location.pathname.match(/^\/(advertiser|business)(?:\.html)?\/?$/) || [])[1];
-  const firstStep = (path) => (path === 'business' ? 'b1' : 'a1');
+  const firstStep = (path) => (path === 'business' ? 'b-revenue' : 'a1');
 
   qualifier.querySelectorAll('.path-card').forEach(card => {
     card.addEventListener('click', () => {
@@ -132,6 +153,22 @@ if (qualifier) {
       showStep(btn.dataset.back);
     });
   });
+
+  const venueActivity = document.getElementById('venueActivity');
+  const renderVenueScenario = () => {
+    const scenario = businessRevenueScenario(Number(venueActivity.value));
+    const format = (value) => value.toLocaleString('en-US');
+    document.getElementById('venueActivityLabel').textContent = scenario.label;
+    document.getElementById('venueDrinks').textContent = `${format(scenario.drinksMin)}–${format(scenario.drinksMax)}`;
+    document.getElementById('venueDrinkRevenue').textContent = `$${format(scenario.revenueMin)}–$${format(scenario.revenueMax)}`;
+    document.getElementById('venuePayout').textContent = `$${format(scenario.payout)}`;
+    document.getElementById('venueAssumption').textContent = `Assumes ${scenario.dailySales} vape sales per day (${format(scenario.sales)} per 30-day month), $6 per vape sold, and every buyer staying for 2–3 additional drinks at $7 each.`;
+    venueActivity.setAttribute('aria-valuetext', `${scenario.label}: ${scenario.dailySales} example vape sales per day`);
+    venueActivity.style.setProperty('--pct', `${Number(venueActivity.value) / 3 * 100}%`);
+  };
+  venueActivity.addEventListener('input', renderVenueScenario);
+  document.getElementById('venueContinue').addEventListener('click', () => showStep('b1'));
+  renderVenueScenario();
 
   // --- Advertiser wizard ---
   const ADS = window.KWIGZ_ADS;
@@ -232,34 +269,56 @@ if (qualifier) {
     const budgetNote = document.getElementById('budgetNote');
     const sl = ADS.slider;
     let planMachine = null;
+    let planScenarioKey = '';
+    const customerValue = document.getElementById('planCustomerValue');
+    const conversion = document.getElementById('planConversion');
     const playsAt = (m, units) => estimateMonthlyPlays(m, units);
     const estimatedLeads = (units) => ADS.estimatedLeadsPerSlot.map(n => n * units).join('–');
     const potentialImpressions = (units) => `${fmt(ADS.potentialImpressionsPerSlot * units / 1000)}K+`;
     const updatePlan = () => {
-      const amount = Number(planRange.value);
-      const units = ADS.budgets.find(b => b.amount === amount).units;
+      const units = Number(planRange.value);
+      const amount = ADS.budgets.find(b => b.units === units).amount;
       const plays = playsAt(planMachine, units);
-      planRange.style.setProperty('--pct', `${((amount - sl.min) / (sl.max - sl.min)) * 100}%`);
+      planRange.style.setProperty('--pct', `${((units - 1) / (ADS.budgets.length - 1)) * 100}%`);
+      planRange.setAttribute('aria-valuetext', `${units} advertising slot${units === 1 ? '' : 's'}, ${money(amount)} per month`);
       document.getElementById('planAmount').textContent = money(amount);
-      document.getElementById('planContinueAmt').textContent = money(amount);
+      document.getElementById('planUnits').textContent = `${units} advertising slot${units === 1 ? '' : 's'}`;
       document.getElementById('planPlays').textContent = `~${fmt(plays)}`;
       document.getElementById('planDailyPlays').textContent = `~${fmt(plays / ADS.campaignDays)}`;
       document.getElementById('planImpressions').textContent = potentialImpressions(units);
       document.getElementById('planLeads').textContent = estimatedLeads(units);
+      const revenue = advertiserRevenueScenario(ADS.estimatedLeadsPerSlot.map(n => n * units), conversion.value, customerValue.value);
+      document.getElementById('planRevenue').textContent = revenue ? `$${fmt(revenue[0])}–$${fmt(revenue[1])}` : 'Enter valid assumptions';
     };
     const renderBudgets = (m) => {
       planMachine = m;
+      const scenarioKey = `${answers.categoryId || ''}|${m.id || m.city || ''}`;
+      if (scenarioKey !== planScenarioKey) {
+        const candidate = ADS.revenueExamples[answers.categoryId];
+        const isArizona = /,\s*(AZ|Arizona)\s*$/i.test(m.city || '');
+        const example = candidate && (!candidate.state || (candidate.state === 'AZ' && isArizona)) ? candidate : null;
+        customerValue.value = example ? String(example.value) : '';
+        document.getElementById('planSourceNote').textContent = example ? example.sourceLabel : 'No pricing example is available for this business and location; enter your own customer value.';
+        const source = document.getElementById('planSourceLink');
+        source.hidden = !example;
+        if (example) source.href = example.sourceUrl;
+        else source.removeAttribute('href');
+        planScenarioKey = scenarioKey;
+      }
       answers.tier = 'Sliding scale';
       document.getElementById('planTitle').textContent = 'Choose your monthly plan';
-      Object.assign(planRange, { min: sl.min, max: sl.max, step: sl.step, value: answers.budget && answers.budget >= sl.min && answers.budget <= sl.max ? answers.budget : sl.default });
-      document.getElementById('planMin').textContent = `${money(sl.min)}/mo`;
-      document.getElementById('planMax').textContent = `${money(sl.max)}/mo`;
+      const selected = ADS.budgets.find(b => b.amount === answers.budget) || ADS.budgets[0];
+      Object.assign(planRange, { min: 1, max: ADS.budgets.length, step: 1, value: selected.units });
+      document.getElementById('planMin').textContent = '1 slot';
+      document.getElementById('planMax').textContent = `${ADS.budgets.find(b => b.amount === sl.max).units} slots`;
       budgetNote.textContent = `Estimates assume a fully booked rotation, continuous ${ADS.bannerSeconds}-second banners, ${m.adHoursPerDay} advertising hours/day at ${m.name}, and ${ADS.campaignDays} days/month. Potential impressions are a planning estimate that scales with slots, not measured views or unique people. Lead estimates are based on one slot's experience over approximately one month and assume results scale with slots. Actual results vary and are not guaranteed. Availability is confirmed during review.`;
       updatePlan();
     };
     planRange.addEventListener('input', updatePlan);
+    customerValue.addEventListener('input', updatePlan);
+    conversion.addEventListener('input', updatePlan);
     document.getElementById('planContinue').addEventListener('click', () => {
-      const b = ADS.budgets.find(x => x.amount === Number(planRange.value));
+      const b = ADS.budgets.find(x => x.units === Number(planRange.value));
       if (!b) return;
       answers.budget = b.amount;
       answers.units = b.units;
@@ -267,13 +326,6 @@ if (qualifier) {
       renderSummary(planMachine, b);
       showStep('a4');
     });
-    document.getElementById('callCard').addEventListener('click', () => {
-      answers.budget = undefined;
-      answers.units = undefined;
-      answers.estPlays = undefined;
-      showStep('a-call');
-    });
-
     // Step 4: summary
     const summaryEl = document.getElementById('campaignSummary');
     const renderSummary = (m, b) => {

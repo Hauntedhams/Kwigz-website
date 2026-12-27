@@ -8,15 +8,13 @@ window.KWIGZ_ADS = {
   approvalDays: 3,       // estimated days from application to going live
   bannerSize: { width: 1080, height: 441 },
 
-  // callOnly tiers show "Schedule a call" on the site instead of prices; the prices
-  // stay here for admin quoting and booking.
   // maxPerCategory caps how many advertisers of the same
   // category can share one machine (null = no cap, until the machine is full).
   tiers: {
-    premium:   { label: 'Full Exclusive', callOnly: true, prices: [500],           maxPerCategory: 1,    note: 'Only one advertiser in your category on this machine.' },
-    exclusive: { label: 'Full Exclusive', callOnly: true, prices: [300, 400],      maxPerCategory: 1,    note: 'Only one advertiser in your category on this machine.' },
-    limited:   { label: 'Limited',        prices: [75], maxPerCategory: 2,    note: 'Limited to 1–2 advertisers per category on this machine.' },
-    open:      { label: 'Multiple OK',    prices: [75], maxPerCategory: null, note: 'Multiple businesses in your category can advertise here.' },
+    premium:   { label: 'Full Exclusive', prices: [100], maxPerCategory: 1,    note: 'Only one advertiser in your category on this machine.' },
+    exclusive: { label: 'Full Exclusive', prices: [100], maxPerCategory: 1,    note: 'Only one advertiser in your category on this machine.' },
+    limited:   { label: 'Limited',        prices: [100], maxPerCategory: 2,    note: 'Limited to 1–2 advertisers per category on this machine.' },
+    open:      { label: 'Multiple OK',    prices: [100], maxPerCategory: null, note: 'Multiple businesses in your category can advertise here.' },
   },
 
   categories: [
@@ -68,18 +66,26 @@ window.KWIGZ_ADS = {
   ],
 };
 
-// Self-serve plans add one $75 slot at each step. The $500 option is reserved
-// for separately quoted exclusive campaigns.
-window.KWIGZ_ADS.slider = { min: 75, max: 375, step: 75, default: 75 };
+// Self-serve plans add one $100 slot at each step.
+window.KWIGZ_ADS.slider = { min: 100, max: 500, step: 100, default: 100 };
 window.KWIGZ_ADS.estimatedLeadsPerSlot = [5, 10];
 window.KWIGZ_ADS.potentialImpressionsPerSlot = 10000;
+window.KWIGZ_ADS.revenueExamples = {
+  tattoo: { value: 200, sourceLabel: '$200 example; published small-tattoo ranges are $150–$350.', sourceUrl: 'https://tattoopiece.com/how-much-does-a-tattoo-cost/' },
+  dui: { value: 2500, state: 'AZ', sourceLabel: '$2,500 example; one Arizona firm reports $2,500–$5,000 for a standard first DUI.', sourceUrl: 'https://oliversonlaw.com/how-much-does-dui-lawyer-cost-arizona/' },
+  barber: { value: 40, sourceLabel: '$40 example for one men’s haircut; Booksy reports a $40 median listed price nationwide.', sourceUrl: 'https://blog.booksy.com/us/hair/how-much-does-a-mens-haircut-cost/' },
+  hvac: { value: 350, sourceLabel: '$350 example for one HVAC repair; Angi reports this as a national average.', sourceUrl: 'https://www.angi.com/articles/how-much-hvac-repair-cost.htm' },
+  plumbing: { value: 341, sourceLabel: '$341 example for one plumbing repair; Angi reports this as a national average.', sourceUrl: 'https://www.angi.com/articles/plumber-cost.htm' },
+  roofing: { value: 1177, sourceLabel: '$1,177 example for one roof repair; Angi reports this as a national average.', sourceUrl: 'https://www.angi.com/articles/how-much-do-roof-repairs-cost.htm' },
+  medspa: { value: 435, sourceLabel: '$435 example for botulinum-toxin injections; the American Society of Plastic Surgeons reports this as an average cost.', sourceUrl: 'https://www.plasticsurgery.org/cosmetic-procedures/botulinum-toxin/cost' },
+  dentist: { value: 449, sourceLabel: '$449 example for professional whitening; Aspen Dental reports this approximate average from its own 2026 data.', sourceUrl: 'https://www.aspendental.com/dental-services/cosmetic-dentistry/cosmetic-dentistry-cost/' },
+};
 window.KWIGZ_ADS.budgets = [
-  { amount: 75, units: 1 },
-  { amount: 150, units: 2 },
-  { amount: 225, units: 3 },
-  { amount: 300, units: 4 },
-  { amount: 375, units: 5 },
-  { amount: 500, units: 1 },
+  { amount: 100, units: 1 },
+  { amount: 200, units: 2 },
+  { amount: 300, units: 3 },
+  { amount: 400, units: 4 },
+  { amount: 500, units: 5 },
 ];
 
 // Pricing tier for a category id (falls back to the open tier).
