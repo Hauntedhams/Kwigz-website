@@ -129,10 +129,10 @@
             <div class="venue-results" aria-live="polite">
               <div><span>Potential additional drinks</span><strong id="venueDrinks">67–100</strong><small>drinks / month</small></div>
               <div><span>Potential drink sales</span><strong id="venueDrinkRevenue">$467–$700</strong><small>gross revenue / month</small></div>
-              <div><span>Vape sales payout</span><strong id="venuePayout">$200</strong><small>at $6 per vape sold / month</small></div>
+              <div><span>Vape sales payout</span><strong id="venuePayout">$200</strong><small>at $6 per vape sold (20% cut) / month</small></div>
             </div>
             <div class="venue-price-input">
-              <label for="venueDrinkPrice">Average price of an additional drink</label>
+              <label for="venueDrinkPrice">Average drink price</label>
               <div><span>$</span><input type="number" id="venueDrinkPrice" min="0" max="1000" step="0.01" value="7" inputmode="decimal" /></div>
             </div>
           </section>
@@ -145,11 +145,11 @@
         <div class="q-step" data-step="b1">
           <div class="q-progress"><span style="width:33%"></span></div>
           <p class="q-count">Question 1 of 3</p>
-          <h3 class="q-question">Are you 21 years of age or older?</h3>
-          <p class="q-help">Required by law for all nicotine vending partnerships.</p>
+          <h3 class="q-question">Is your venue 21+ exclusive?</h3>
+          <p class="q-help">Our nicotine vending partnerships are for 21+ exclusive venues.</p>
           <div class="q-options">
-            <button type="button" class="q-opt" data-answer="yes" data-key="age21" data-next="b2" data-pass="true">Yes, I'm 21+</button>
-            <button type="button" class="q-opt" data-answer="no" data-key="age21" data-next="b-fail" data-pass="false">No</button>
+            <button type="button" class="q-opt" data-answer="yes" data-key="age21" data-next="b2" data-pass="true">Yes, our venue is 21+ exclusive</button>
+            <button type="button" class="q-opt" data-answer="no" data-key="age21" data-next="b-fail" data-pass="false">No, our venue allows minors</button>
           </div>
           <button type="button" class="q-back" data-back="b-revenue">← Back</button>
         </div>
@@ -204,7 +204,7 @@
         <div class="q-step q-result" data-step="b-fail">
           <div class="fail-icon">!</div>
           <h3 class="q-question">Looks like we're not a fit just yet.</h3>
-          <p class="q-help" id="failReason">We require all venue partners to be 21+ with at least 3 ft of open wall space.</p>
+          <p class="q-help" id="failReason">We require 21+ exclusive venues with at least 3 ft of open wall space.</p>
           <p class="q-help">Think we got it wrong, or want to chat anyway? Leave your email and phone number and we'll follow up.</p>
           <form class="lead-form" id="businessFailForm" data-type="business-not-qualified" novalidate>
             <div class="lead-row">

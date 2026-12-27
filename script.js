@@ -146,7 +146,7 @@ if (qualifier) {
       answers[opt.dataset.key] = opt.dataset.answer;
       if (opt.dataset.pass === 'false' && failReason) {
         failReason.textContent = opt.dataset.key === 'age21'
-          ? 'All venue partners must be 21 or older to host a nicotine vending machine.'
+          ? 'We only partner with 21+ exclusive venues for nicotine vending machines.'
           : 'Our units need at least 3 ft of open wall space to be installed safely.';
       }
       setTimeout(() => showStep(opt.dataset.next), 180);
@@ -170,7 +170,7 @@ if (qualifier) {
     document.getElementById('venueDrinkRevenue').textContent = `$${format(scenario.revenueMin)}–$${format(scenario.revenueMax)}`;
     document.getElementById('venuePayout').textContent = `$${format(scenario.payout)}`;
     const dailySalesLabel = scenario.dailySales.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    document.getElementById('venueAssumption').textContent = `Assumes about ${dailySalesLabel} vape sales per day (${format(scenario.sales)} per 30-day month), $6 per vape sold, and every buyer staying for 2–3 additional drinks at $${scenario.averageDrinkPrice} each.`;
+    document.getElementById('venueAssumption').textContent = `Assumes about ${dailySalesLabel} vape sales per day (${format(scenario.sales)} per 30-day month), $6 per vape sold (20% revenue cut), with an average drink price of $${scenario.averageDrinkPrice}.`;
     venueActivity.setAttribute('aria-valuetext', `${scenario.label}: ${scenario.dailySales} example vape sales per day`);
     venueActivity.style.setProperty('--pct', `${Number(venueActivity.value) / 6 * 100}%`);
   };
